@@ -253,7 +253,7 @@ export default function DetalheOrcamento() {
       )}
 
       <div className="cartao overflow-x-auto p-0">
-        <table className="w-full min-w-[1100px] text-sm">
+        <table className="w-full text-sm">
           <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
             <tr>
               <th className="px-2 py-2">
@@ -263,16 +263,16 @@ export default function DetalheOrcamento() {
                   onChange={(e) => setSelecionados(e.target.checked ? new Set(visiveis.map((i) => i.id)) : new Set())}
                 />
               </th>
-              <th className="px-1 py-2 w-14">Qtd</th>
-              <th className="px-1 py-2 w-36">Código</th>
-              <th className="px-1 py-2">Título</th>
-              <th className="px-1 py-2 w-32">Fornecimento</th>
-              <th className="px-1 py-2 w-28 text-right">Preço original</th>
-              <th className="px-1 py-2 w-28 text-right">Preço líquido</th>
-              <th className="px-1 py-2 w-24">SKU</th>
-              <th className="px-1 py-2 w-20">P.V</th>
-              <th className="px-1 py-2 w-32">Situação</th>
-              {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="px-1 py-2 w-24 text-right">{f.nome}</th>)}
+              <th className="px-1 py-2 min-w-14">Qtd</th>
+              <th className="px-1 py-2 min-w-44">Código</th>
+              <th className="px-1 py-2 min-w-80">Título</th>
+              <th className="px-1 py-2 min-w-32">Fornecimento</th>
+              <th className="px-1 py-2 min-w-28 text-right">Preço original</th>
+              <th className="px-1 py-2 min-w-28 text-right">Preço líquido</th>
+              <th className="px-1 py-2 min-w-24">SKU</th>
+              <th className="px-1 py-2 min-w-20">P.V</th>
+              <th className="px-1 py-2 min-w-32">Situação</th>
+              {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="px-1 py-2 min-w-24 text-right">{f.nome}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -294,7 +294,7 @@ export default function DetalheOrcamento() {
                   </td>
                   <td className="px-1"><CampoNumerico item={i} campo="qtd" salvar={alterarItens} /></td>
                   <td className="px-1"><CampoLivre item={i} campo="codigo" salvar={alterarItens} mono /></td>
-                  <td className="px-1"><CampoLivre item={i} campo="titulo" salvar={alterarItens} /></td>
+                  <td className="px-1"><CampoLivre item={i} campo="titulo" salvar={alterarItens} multilinha /></td>
                   <td className="px-1"><CampoLivre item={i} campo="fornecimento" salvar={alterarItens} /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_original" salvar={alterarItens} moeda /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_liquido" salvar={alterarItens} moeda /></td>
@@ -387,16 +387,36 @@ export default function DetalheOrcamento() {
   );
 }
 
-function CampoLivre({ item, campo, salvar, mono }: { item: Item; campo: CampoTexto; salvar: (ids: string[], m: Partial<Item>) => void; mono?: boolean }) {
+function CampoLivre({ item, campo, salvar, mono, multilinha }: { item: Item; campo: CampoTexto; salvar: (ids: string[], m: Partial<Item>) => void; mono?: boolean; multilinha?: boolean }) {
+  const aoSair = (valor: string) => {
+    const v = valor.trim();
+    if (v !== item[campo]) salvar([item.id], { [campo]: v });
+  };
+  if (multilinha) {
+    // Quebra a linha em vez de cortar o texto; Enter salva.
+    return (
+      <textarea
+        key={`${item.id}-${campo}-${item[campo]}`}
+        rows={1}
+        className="campo-tabela block resize-none [field-sizing:content]"
+        defaultValue={item[campo]}
+        onBlur={(e) => aoSair(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    );
+  }
   return (
     <input
       key={`${item.id}-${campo}-${item[campo]}`}
       className={`campo-tabela ${mono ? "font-mono text-xs" : ""}`}
+      size={Math.max(4, String(item[campo]).length + 1)}
       defaultValue={item[campo]}
-      onBlur={(e) => {
-        const v = e.target.value.trim();
-        if (v !== item[campo]) salvar([item.id], { [campo]: v });
-      }}
+      onBlur={(e) => aoSair(e.target.value)}
     />
   );
 }
