@@ -20,6 +20,11 @@ type ItemPendente = {
   situacao_desde: string;
 };
 
+type Painel =
+  | { tipo: "situacao"; situacao: Situacao }
+  | { tipo: "parados" }
+  | { tipo: "fornecimento"; chave: string; nome: string };
+
 type Finalizacao = { empresa_id: number; finalizada_em: string };
 
 const PENDENTES: Situacao[] = ["PEDIR", "AGUARDAR", "PEDIDO", "RESERVADO"];
@@ -52,6 +57,15 @@ export default function Dashboard() {
   const [verArquivados, setVerArquivados] = useState(false);
   const [verConcluidos, setVerConcluidos] = useState(false);
   const [todasPrioridades, setTodasPrioridades] = useState(false);
+  const [painel, setPainel] = useState<Painel | null>(null);
+
+  function rolarAte(id: string) {
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+  function abrirPainel(p: Painel) {
+    setPainel(p);
+    rolarAte("detalhe");
+  }
 
   useEffect(() => {
     let ativo = true;
@@ -111,11 +125,11 @@ export default function Dashboard() {
         return pa - pb || a.situacao_desde.localeCompare(b.situacao_desde);
       });
 
-    const fornecimentos = new Map<string, { nome: string; itens: number; valor: number }>();
+    const fornecimentos = new Map<string, { chave: string; nome: string; itens: number; valor: number }>();
     aPedir.forEach((i) => {
       const nome = i.fornecimento.trim() || "(sem fornecimento)";
-      const chave = nome.toLocaleLowerCase("pt-BR");
-      const f = fornecimentos.get(chave) ?? { nome, itens: 0, valor: 0 };
+      const chave = chaveFornecimento(i.fornecimento);
+      const f = fornecimentos.get(chave) ?? { chave, nome, itens: 0, valor: 0 };
       f.itens++;
       f.valor += Number(i.qtd) * Number(i.preco_liquido);
       fornecimentos.set(chave, f);
@@ -143,6 +157,7 @@ export default function Dashboard() {
 
     return {
       porId,
+      pendentes,
       orcamentosAbertos: doFiltro.filter((o) => Number(o.percentual) < 100).length,
       prioritarios: doFiltro.filter((o) => o.prioritario && Number(o.percentual) < 100).length,
       totalItens,
@@ -166,6 +181,7 @@ export default function Dashboard() {
   const totalRetiradas = dados.dias.reduce((s, d) => s + d.retiradas, 0);
   const hoje = dados.dias[dados.dias.length - 1];
   const prioridades = todasPrioridades ? dados.parados : dados.parados.slice(0, 15);
+  const detalhe = painel && montarPainel(painel, dados.pendentes, dados.parados);
 
   return (
     <div className="space-y-4">
@@ -182,20 +198,56 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Indicador titulo="Orçamentos em aberto" valor={String(dados.orcamentosAbertos)} detalhe={`${dados.prioritarios} prioritário(s)`} />
-        <Indicador titulo="Evolução geral" valor={`${dados.percentualGeral}%`} detalhe={`${dados.concluidos} de ${dados.totalItens} itens em estoque ou separados`} />
-        <Indicador titulo="Itens a pedir" valor={String(dados.aPedir.itens)} detalhe={`${brl(dados.aPedir.valor)} em preço líquido`} />
+        <Indicador
+          titulo="Orçamentos em aberto"
+          valor={String(dados.orcamentosAbertos)}
+          detalhe={`${dados.prioritarios} prioritário(s)`}
+          aoClicar={() => { setVerConcluidos(false); rolarAte("evolucao"); }}
+        />
+        <Indicador
+          titulo="Evolução geral"
+          valor={`${dados.percentualGeral}%`}
+          detalhe={`${dados.concluidos} de ${dados.totalItens} itens em estoque ou separados`}
+          aoClicar={() => { setVerConcluidos(true); rolarAte("evolucao"); }}
+        />
+        <Indicador
+          titulo="Itens a pedir"
+          valor={String(dados.aPedir.itens)}
+          detalhe={`${brl(dados.aPedir.valor)} em preço líquido`}
+          aoClicar={() => abrirPainel({ tipo: "situacao", situacao: "PEDIR" })}
+          ativo={painel?.tipo === "situacao" && painel.situacao === "PEDIR"}
+        />
         <Indicador
           titulo={`Parados há ${DIAS_ALERTA}+ dias`}
           valor={String(dados.paradosAlerta)}
           detalhe="itens em PEDIR ou AGUARDAR"
           alerta={dados.paradosAlerta > 0}
+          aoClicar={() => abrirPainel({ tipo: "parados" })}
+          ativo={painel?.tipo === "parados"}
         />
       </div>
 
+      {detalhe && (
+        <div id="detalhe" className="cartao scroll-mt-4 space-y-2 border-blue-300">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-semibold">
+              {detalhe.titulo} <span className="font-normal text-slate-500">({detalhe.itens.length} itens · {brl(valorTotal(detalhe.itens))})</span>
+            </h2>
+            <button className="text-sm text-slate-600 hover:underline" onClick={() => setPainel(null)}>fechar ✕</button>
+          </div>
+          <TabelaItens itens={detalhe.itens} porId={dados.porId} vazio="Nenhum item." />
+        </div>
+      )}
+
       <div className="cartao space-y-2">
         <h2 className="font-semibold">Itens por situação</h2>
-        <DistribuicaoSituacoes porSituacao={dados.porSituacao} concluidos={dados.concluidos} />
+        <DistribuicaoSituacoes
+          porSituacao={dados.porSituacao}
+          concluidos={dados.concluidos}
+          selecionada={painel?.tipo === "situacao" ? painel.situacao : null}
+          aoClicar={(situacao) => abrirPainel({ tipo: "situacao", situacao })}
+          aoClicarConcluidos={() => { setVerConcluidos(true); rolarAte("evolucao"); }}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -204,49 +256,7 @@ export default function Dashboard() {
             <h2 className="font-semibold">Prioridades: itens parados há mais tempo</h2>
             <span className="text-xs text-slate-500">PEDIR e AGUARDAR, prioritários primeiro</span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b text-left text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="py-1 pr-2">Orçamento</th>
-                  <th className="py-1 pr-2">Peça</th>
-                  <th className="py-1 pr-2">Fornecimento</th>
-                  <th className="py-1 pr-2">Situação</th>
-                  <th className="py-1 text-right">Parado há</th>
-                </tr>
-              </thead>
-              <tbody>
-                {prioridades.map((i) => {
-                  const o = dados.porId.get(i.orcamento_id)!;
-                  const dias = diasDesde(i.situacao_desde);
-                  return (
-                    <tr key={i.id} className="border-b last:border-0">
-                      <td className="py-1 pr-2 align-top">
-                        <Link href={`/orcamentos/${o.id}`} className="font-medium text-blue-700 hover:underline">{o.numero}</Link>
-                        {o.prioritario && <span className="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">PRIORITÁRIO</span>}
-                        <div className="font-mono text-xs text-slate-500">{mostrarPlaca(o.placa)}</div>
-                      </td>
-                      <td className="py-1 pr-2 align-top">
-                        {i.titulo}
-                        <div className="font-mono text-xs text-slate-500">{i.codigo}</div>
-                      </td>
-                      <td className="py-1 pr-2 align-top">{i.fornecimento}</td>
-                      <td className="py-1 pr-2 align-top">
-                        <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${COR_SITUACAO[i.situacao]}`}>{i.situacao}</span>
-                      </td>
-                      <td className={`whitespace-nowrap py-1 text-right align-top tabular-nums ${dias >= DIAS_ALERTA ? "font-semibold text-red-700" : ""}`}>
-                        {dias >= DIAS_ALERTA && "⚠ "}
-                        {dias} dia(s)
-                      </td>
-                    </tr>
-                  );
-                })}
-                {prioridades.length === 0 && (
-                  <tr><td colSpan={5} className="py-4 text-center text-slate-500">Nenhum item parado.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <TabelaItens itens={prioridades} porId={dados.porId} vazio="Nenhum item parado." />
           {dados.parados.length > 15 && (
             <button className="text-sm text-blue-700 underline" onClick={() => setTodasPrioridades(!todasPrioridades)}>
               {todasPrioridades ? "mostrar menos" : `mostrar todos (${dados.parados.length})`}
@@ -266,7 +276,12 @@ export default function Dashboard() {
             </thead>
             <tbody>
               {dados.fornecimentos.map((f) => (
-                <tr key={f.nome} className="border-b last:border-0">
+                <tr
+                  key={f.chave}
+                  className={`cursor-pointer border-b last:border-0 hover:bg-blue-50 ${painel?.tipo === "fornecimento" && painel.chave === f.chave ? "bg-blue-50 font-medium" : ""}`}
+                  title="Ver os itens a pedir deste fornecimento"
+                  onClick={() => abrirPainel({ tipo: "fornecimento", chave: f.chave, nome: f.nome })}
+                >
                   <td className="py-1 pr-2">{f.nome}</td>
                   <td className="py-1 pr-2 text-right tabular-nums">{f.itens}</td>
                   <td className="py-1 text-right tabular-nums">{brl(f.valor)}</td>
@@ -311,7 +326,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="cartao space-y-2 p-0">
+      <div id="evolucao" className="cartao scroll-mt-4 space-y-2 p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
           <h2 className="font-semibold">Evolução por orçamento</h2>
           <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -363,20 +378,36 @@ export default function Dashboard() {
   );
 }
 
-function Indicador({ titulo, valor, detalhe, alerta }: { titulo: string; valor: string; detalhe: string; alerta?: boolean }) {
+function Indicador({ titulo, valor, detalhe, alerta, aoClicar, ativo }: { titulo: string; valor: string; detalhe: string; alerta?: boolean; aoClicar: () => void; ativo?: boolean }) {
   return (
-    <div className={`cartao ${alerta ? "border-red-200 bg-red-50" : ""}`}>
+    <button
+      type="button"
+      onClick={aoClicar}
+      className={`cartao text-left transition hover:-translate-y-0.5 hover:shadow-md ${alerta ? "border-red-200 bg-red-50" : "hover:border-blue-300"} ${ativo ? "ring-2 ring-blue-500" : ""}`}
+    >
       <div className="text-xs font-medium uppercase text-slate-500">{titulo}</div>
       <div className={`text-3xl font-semibold tabular-nums ${alerta ? "text-red-700" : ""}`}>{valor}</div>
       <div className="text-xs text-slate-600">{detalhe}</div>
-    </div>
+    </button>
   );
 }
 
-function DistribuicaoSituacoes({ porSituacao, concluidos }: { porSituacao: Record<Situacao, number>; concluidos: number }) {
+function DistribuicaoSituacoes({
+  porSituacao,
+  concluidos,
+  selecionada,
+  aoClicar,
+  aoClicarConcluidos,
+}: {
+  porSituacao: Record<Situacao, number>;
+  concluidos: number;
+  selecionada: Situacao | null;
+  aoClicar: (s: Situacao) => void;
+  aoClicarConcluidos: () => void;
+}) {
   const partes = [
-    ...PENDENTES.map((s) => ({ nome: s, qtd: porSituacao[s], cor: COR_SITUACAO[s] })),
-    { nome: "ESTOQUE / SEPARADO", qtd: concluidos, cor: COR_SITUACAO.SEPARADO },
+    ...PENDENTES.map((s) => ({ nome: s as string, qtd: porSituacao[s], cor: COR_SITUACAO[s], clicar: () => aoClicar(s), ativa: selecionada === s })),
+    { nome: "ESTOQUE / SEPARADO", qtd: concluidos, cor: COR_SITUACAO.SEPARADO, clicar: aoClicarConcluidos, ativa: false },
   ];
   const total = partes.reduce((s, p) => s + p.qtd, 0);
   if (!total) return <p className="text-sm text-slate-500">Nenhum item.</p>;
@@ -386,18 +417,99 @@ function DistribuicaoSituacoes({ porSituacao, concluidos }: { porSituacao: Recor
         {partes
           .filter((p) => p.qtd > 0)
           .map((p) => (
-            <div key={p.nome} className={`border ${p.cor}`} style={{ width: `${(100 * p.qtd) / total}%` }} title={`${p.nome}: ${p.qtd} (${Math.round((100 * p.qtd) / total)}%)`} />
+            <button type="button" key={p.nome} onClick={p.clicar} className={`border hover:brightness-95 ${p.cor}`} style={{ width: `${(100 * p.qtd) / total}%` }} title={`${p.nome}: ${p.qtd} (${Math.round((100 * p.qtd) / total)}%)`} />
           ))}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {partes.map((p) => (
-          <span key={p.nome} className="flex items-center gap-1.5">
+          <button
+            type="button"
+            key={p.nome}
+            onClick={p.clicar}
+            className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-slate-100 ${p.ativa ? "bg-blue-50 ring-1 ring-blue-400" : ""}`}
+          >
             <span className={`inline-block h-3 w-3 rounded-sm border ${p.cor}`} />
             {p.nome}: <b className="tabular-nums">{p.qtd}</b>
             <span className="text-slate-500">({Math.round((100 * p.qtd) / total)}%)</span>
-          </span>
+          </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+function chaveFornecimento(valor: string) {
+  return (valor.trim() || "(sem fornecimento)").toLocaleLowerCase("pt-BR");
+}
+
+function valorTotal(itens: ItemPendente[]) {
+  return itens.reduce((s, i) => s + Number(i.qtd) * Number(i.preco_liquido), 0);
+}
+
+function montarPainel(p: Painel, pendentes: ItemPendente[], parados: ItemPendente[]) {
+  const r = montarPainelSemOrdem(p, pendentes, parados);
+  return { ...r, itens: [...r.itens].sort((a, b) => a.situacao_desde.localeCompare(b.situacao_desde)) };
+}
+
+function montarPainelSemOrdem(p: Painel, pendentes: ItemPendente[], parados: ItemPendente[]) {
+  if (p.tipo === "parados") {
+    return { titulo: `Parados há ${DIAS_ALERTA} dias ou mais`, itens: parados.filter((i) => diasDesde(i.situacao_desde) >= DIAS_ALERTA) };
+  }
+  if (p.tipo === "fornecimento") {
+    return {
+      titulo: `A pedir: ${p.nome}`,
+      itens: pendentes.filter((i) => i.situacao === "PEDIR" && chaveFornecimento(i.fornecimento) === p.chave),
+    };
+  }
+  return { titulo: `Itens em ${p.situacao}`, itens: pendentes.filter((i) => i.situacao === p.situacao) };
+}
+
+function TabelaItens({ itens, porId, vazio }: { itens: ItemPendente[]; porId: Map<string, ResumoOrcamento>; vazio: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b text-left text-xs uppercase text-slate-500">
+          <tr>
+            <th className="py-1 pr-2">Orçamento</th>
+            <th className="py-1 pr-2">Peça</th>
+            <th className="py-1 pr-2">Fornecimento</th>
+            <th className="py-1 pr-2">Situação</th>
+            <th className="py-1 pr-2 text-right">Valor</th>
+            <th className="py-1 text-right">Parado há</th>
+          </tr>
+        </thead>
+        <tbody>
+          {itens.map((i) => {
+            const o = porId.get(i.orcamento_id)!;
+            const dias = diasDesde(i.situacao_desde);
+            return (
+              <tr key={i.id} className="border-b last:border-0">
+                <td className="py-1 pr-2 align-top">
+                  <Link href={`/orcamentos/${o.id}`} className="font-medium text-blue-700 hover:underline">{o.numero}</Link>
+                  {o.prioritario && <span className="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">PRIORITÁRIO</span>}
+                  <div className="font-mono text-xs text-slate-500">{mostrarPlaca(o.placa)}</div>
+                </td>
+                <td className="py-1 pr-2 align-top">
+                  {i.titulo}
+                  <div className="font-mono text-xs text-slate-500">{i.codigo}</div>
+                </td>
+                <td className="py-1 pr-2 align-top">{i.fornecimento}</td>
+                <td className="py-1 pr-2 align-top">
+                  <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${COR_SITUACAO[i.situacao]}`}>{i.situacao}</span>
+                </td>
+                <td className="whitespace-nowrap py-1 pr-2 text-right align-top tabular-nums">{brl(Number(i.qtd) * Number(i.preco_liquido))}</td>
+                <td className={`whitespace-nowrap py-1 text-right align-top tabular-nums ${dias >= DIAS_ALERTA ? "font-semibold text-red-700" : ""}`}>
+                  {dias >= DIAS_ALERTA && "⚠ "}
+                  {dias} dia(s)
+                </td>
+              </tr>
+            );
+          })}
+          {itens.length === 0 && (
+            <tr><td colSpan={6} className="py-4 text-center text-slate-500">{vazio}</td></tr>
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }
