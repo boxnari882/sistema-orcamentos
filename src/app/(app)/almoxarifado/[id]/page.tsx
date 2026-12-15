@@ -1,0 +1,275 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
+import { NOME_EMPRESA, ROTULO_SEPARACAO, type ItemSeparacao, type Movimento, type Separacao } from "@/lib/tipos";
+
+type Aviso = { tipo: "ok" | "erro" | "alerta"; texto: string } | null;
+
+export default function TelaSeparacao() {
+  const { id } = useParams<{ id: string }>();
+  const [sep, setSep] = useState<Separacao | null>(null);
+  const [itens, setItens] = useState<ItemSeparacao[]>([]);
+  const [movimentos, setMovimentos] = useState<Movimento[]>([]);
+  const [leitura, setLeitura] = useState("");
+  const [aviso, setAviso] = useState<Aviso>(null);
+  const [ocupado, setOcupado] = useState("");
+  const [fotoGrande, setFotoGrande] = useState("");
+  const leitor = useRef<HTMLInputElement>(null);
+  const buscandoFotos = useRef(false);
+
+  const carregar = useCallback(async () => {
+    const sb = supabase();
+    const [s, i, m] = await Promise.all([
+      sb.from("separacoes").select("*").eq("id", id).single(),
+      sb.from("itens_separacao").select("*").eq("separacao_id", id).order("ordem"),
+      sb.from("movimentos_estoque").select("*").eq("separacao_id", id).order("em"),
+    ]);
+    if (s.error) {
+      setAviso({ tipo: "erro", texto: s.error.message });
+      return;
+    }
+    setSep(s.data as Separacao);
+    setItens((i.data ?? []) as ItemSeparacao[]);
+    setMovimentos((m.data ?? []) as Movimento[]);
+  }, [id]);
+
+  useEffect(() => {
+    let ativo = true;
+    Promise.resolve().then(() => {
+      if (ativo) carregar();
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [carregar]);
+
+  // Busca as fotos que faltam em segundo plano.
+  useEffect(() => {
+    if (buscandoFotos.current || !itens.some((i) => !i.imagem_consultada)) return;
+    buscandoFotos.current = true;
+    (async () => {
+      try {
+        for (let n = 0; n < 10; n++) {
+          const r = await api<{ pendentes: number }>("/api/tiny/imagens", { separacaoId: id });
+          const { data } = await supabase().from("itens_separacao").select("id, imagem_url, imagem_consultada").eq("separacao_id", id);
+          const fotos = new Map((data ?? []).map((d) => [d.id, d]));
+          setItens((atual) => atual.map((i) => ({ ...i, ...(fotos.get(i.id) ?? {}) })));
+          if (r.pendentes <= 0) break;
+        }
+      } catch {
+        // Sem fotos: a separação continua normalmente.
+      }
+    })();
+  }, [itens, id]);
+
+  const emSeparacao = sep?.situacao === "em_separacao";
+  const completos = itens.filter((i) => Number(i.qtd_bipada) >= Number(i.quantidade)).length;
+  const tudoCompleto = itens.length > 0 && completos === itens.length;
+
+  async function registrar(item: ItemSeparacao, novaQtd: number, codigo: string, qtdLeitura: number) {
+    const responsavel = sep?.responsavel ?? "";
+    setItens((atual) => atual.map((i) => (i.id === item.id ? { ...i, qtd_bipada: novaQtd, responsavel } : i)));
+    const sb = supabase();
+    const [{ error }] = await Promise.all([
+      sb.from("itens_separacao").update({ qtd_bipada: novaQtd, responsavel }).eq("id", item.id),
+      sb.from("leituras_separacao").insert({ separacao_id: id, item_id: item.id, codigo, quantidade: qtdLeitura, responsavel }),
+    ]);
+    if (error) setAviso({ tipo: "erro", texto: error.message });
+  }
+
+  async function lerCodigo(e: React.FormEvent) {
+    e.preventDefault();
+    const codigo = leitura.trim().toUpperCase();
+    setLeitura("");
+    if (!codigo || !emSeparacao) return;
+    if (!sep?.responsavel) {
+      setAviso({ tipo: "alerta", texto: "Informe o responsável pela retirada antes de bipar." });
+      return;
+    }
+    const doCodigo = itens.filter((i) => i.codigo.trim().toUpperCase() === codigo);
+    if (!doCodigo.length) {
+      setAviso({ tipo: "erro", texto: `O código ${codigo} não pertence a este P.V.` });
+      return;
+    }
+    const item = doCodigo.find((i) => Number(i.qtd_bipada) < Number(i.quantidade));
+    if (!item) {
+      setAviso({ tipo: "alerta", texto: `${codigo}: a quantidade já está completa.` });
+      return;
+    }
+    const nova = Number(item.qtd_bipada) + 1;
+    await registrar(item, nova, codigo, 1);
+    setAviso({ tipo: "ok", texto: `${item.descricao}: ${nova} de ${Number(item.quantidade)}` });
+  }
+
+  async function salvarResponsavel(valor: string) {
+    if (!sep || valor === sep.responsavel) return;
+    setSep({ ...sep, responsavel: valor });
+    await supabase().from("separacoes").update({ responsavel: valor }).eq("id", sep.id);
+  }
+
+  async function executar(acao: "finalizar" | "estornar") {
+    setAviso(null);
+    try {
+      for (let n = 0; n < 20; n++) {
+        setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : "Estornando no Tiny...");
+        const r = await api<{ pendentes: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
+        await carregar();
+        if (r.pendentes <= 0) {
+          setAviso({ tipo: "ok", texto: acao === "finalizar" ? "Separação finalizada e estoque transferido." : "Transferências estornadas." });
+          break;
+        }
+      }
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: `${(e as Error).message} O que já foi lançado está registrado; tente de novo para continuar.` });
+      await carregar();
+    }
+    setOcupado("");
+  }
+
+  async function finalizar() {
+    const incompletos = itens.length - completos;
+    const msg = incompletos
+      ? `${incompletos} item(ns) não estão completos. Só a quantidade bipada será transferida. Finalizar mesmo assim?`
+      : "Finalizar a separação e transferir o estoque do almoxarifado para a Oficina no Tiny?";
+    if (confirm(msg)) await executar("finalizar");
+  }
+
+  async function reabrir() {
+    if (!sep || !confirm("Reabrir a separação para corrigir e finalizar de novo?")) return;
+    await supabase().from("separacoes").update({ situacao: "em_separacao", ciclo: sep.ciclo + 1, finalizada_em: null }).eq("id", sep.id);
+    await carregar();
+  }
+
+  if (!sep) return <p className="text-sm text-slate-500">{aviso?.texto ?? "Carregando..."}</p>;
+
+  const corAviso = aviso?.tipo === "ok" ? "border-green-300 bg-green-50 text-green-800" : aviso?.tipo === "alerta" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-red-300 bg-red-50 text-red-800";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href="/almoxarifado" className="text-sm text-slate-500 hover:underline">← Almoxarifado</Link>
+        <h1 className="text-xl font-semibold">P.V {sep.numero_pv} <span className="text-base font-normal text-slate-500">({NOME_EMPRESA[sep.empresa_id]})</span></h1>
+        <span className={`rounded px-2 py-0.5 text-xs font-medium ${emSeparacao ? "bg-amber-100 text-amber-800" : sep.situacao === "finalizada" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>
+          {ROTULO_SEPARACAO[sep.situacao]}
+        </span>
+        <span className="ml-auto text-sm tabular-nums text-slate-600">{completos} de {itens.length} itens completos</span>
+      </div>
+
+      <div className="cartao grid gap-3 text-sm md:grid-cols-4">
+        <div><span className="rotulo">Cliente</span>{sep.cliente || "-"}</div>
+        <div><span className="rotulo">Data do pedido</span>{sep.data_pedido || "-"}</div>
+        <div className="md:col-span-2"><span className="rotulo">Observação interna</span><span className="whitespace-pre-wrap">{sep.observacao_interna || "Não informada"}</span></div>
+      </div>
+
+      {emSeparacao && (
+        <div className="cartao grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="rotulo">Responsável pela retirada</label>
+            <input className="campo" defaultValue={sep.responsavel} onBlur={(e) => salvarResponsavel(e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && leitor.current?.focus()} />
+          </div>
+          <form onSubmit={lerCodigo} className="md:col-span-2">
+            <label className="rotulo">Leitor de código de barras / SKU</label>
+            <input ref={leitor} className="campo font-mono text-lg" autoFocus placeholder="Bipe ou digite o SKU e tecle Enter" value={leitura} onChange={(e) => setLeitura(e.target.value)} />
+          </form>
+        </div>
+      )}
+
+      {aviso && <div className={`rounded border p-3 text-sm font-medium ${corAviso}`}>{aviso.texto}</div>}
+      {ocupado && <div className="rounded border border-blue-300 bg-blue-50 p-3 text-sm text-blue-800">{ocupado}</div>}
+
+      <div className="cartao overflow-x-auto p-0">
+        <table className="w-full text-sm">
+          <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
+            <tr><th className="px-2 py-2">Foto</th><th className="px-2 py-2">Descrição</th><th className="px-2 py-2">SKU</th><th className="px-2 py-2">Localização</th><th className="px-2 py-2 text-right">Qtd</th><th className="px-2 py-2 text-right">Bipado</th><th className="px-2 py-2 text-center">Separado</th><th className="px-2 py-2">Responsável</th></tr>
+          </thead>
+          <tbody>
+            {itens.map((i) => {
+              const completo = Number(i.qtd_bipada) >= Number(i.quantidade);
+              return (
+                <tr key={i.id} className={`border-b last:border-0 ${completo ? "bg-green-700 text-white" : Number(i.qtd_bipada) > 0 ? "bg-amber-50" : ""}`}>
+                  <td className="px-2 py-1">
+                    {i.imagem_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={i.imagem_url} alt={i.descricao} className="h-14 w-14 cursor-zoom-in rounded border bg-white object-contain" onClick={() => setFotoGrande(i.imagem_url)} />
+                    ) : (
+                      <div className="flex h-14 w-14 items-center justify-center rounded border border-dashed text-[10px] text-slate-400">{i.imagem_consultada ? "sem foto" : "..."}</div>
+                    )}
+                  </td>
+                  <td className="px-2 py-1">{i.descricao}</td>
+                  <td className="px-2 py-1 font-mono text-xs">{i.codigo}</td>
+                  <td className="px-2 py-1">{i.localizacao}</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{Number(i.quantidade)}</td>
+                  <td className="px-2 py-1 text-right font-semibold tabular-nums">{Number(i.qtd_bipada)}</td>
+                  <td className="px-2 py-1 text-center">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5"
+                      disabled={!emSeparacao}
+                      checked={completo}
+                      onChange={(e) => {
+                        if (!sep.responsavel) return setAviso({ tipo: "alerta", texto: "Informe o responsável pela retirada antes de marcar." });
+                        const nova = e.target.checked ? Number(i.quantidade) : 0;
+                        registrar(i, nova, i.codigo, nova - Number(i.qtd_bipada));
+                      }}
+                    />
+                  </td>
+                  <td className="px-2 py-1 text-xs">{i.responsavel}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {emSeparacao && (
+          <button className="botao" disabled={Boolean(ocupado) || completos === 0} onClick={finalizar}>
+            {tudoCompleto ? "Finalizar e transferir estoque" : "Finalizar (parcial)"}
+          </button>
+        )}
+        {sep.situacao === "finalizada" && (
+          <>
+            <Link href={`/almoxarifado/${sep.id}/comprovante`} className="botao">Comprovante de retirada</Link>
+            <button className="botao-perigo" disabled={Boolean(ocupado)} onClick={() => confirm("Estornar as transferências desta separação no Tiny?") && executar("estornar")}>Estornar</button>
+          </>
+        )}
+        {sep.situacao === "estornada" && <button className="botao-secundario" onClick={reabrir}>Reabrir separação</button>}
+      </div>
+
+      {movimentos.length > 0 && (
+        <div className="cartao overflow-x-auto p-0">
+          <h2 className="border-b px-3 py-2 text-sm font-semibold">Lançamentos no Tiny</h2>
+          <table className="w-full text-sm">
+            <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
+              <tr><th className="px-3 py-2">Data</th><th className="px-3 py-2">SKU</th><th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Depósito</th><th className="px-3 py-2 text-right">Qtd</th><th className="px-3 py-2 text-right">Saldo depois</th><th className="px-3 py-2">Obs.</th></tr>
+            </thead>
+            <tbody>
+              {movimentos.map((m) => (
+                <tr key={m.id} className="border-b last:border-0">
+                  <td className="px-3 py-1">{new Date(m.em).toLocaleString("pt-BR")}</td>
+                  <td className="px-3 py-1 font-mono text-xs">{m.codigo}</td>
+                  <td className="px-3 py-1">{m.tipo === "S" ? "Saída" : "Entrada"}{m.estorno && " (estorno)"}</td>
+                  <td className="px-3 py-1">{m.deposito}</td>
+                  <td className="px-3 py-1 text-right tabular-nums">{Number(m.quantidade)}</td>
+                  <td className="px-3 py-1 text-right tabular-nums">{m.saldo ?? "-"}</td>
+                  <td className="px-3 py-1 text-xs text-slate-500">{m.observacao}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {fotoGrande && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setFotoGrande("")}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={fotoGrande} alt="" className="max-h-full max-w-full rounded bg-white" />
+        </div>
+      )}
+    </div>
+  );
+}

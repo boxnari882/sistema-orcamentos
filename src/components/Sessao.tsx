@@ -57,7 +57,7 @@ export function AreaLogada({ children }: { children: React.ReactNode }) {
 
   return (
     <ContextoSessao.Provider value={{ sessao, perfil }}>
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
           <Link href="/orcamentos" className="font-semibold text-slate-900">Orçamentos e Separação</Link>
           <button className="ml-auto text-sm md:hidden" onClick={() => setMenuAberto((v) => !v)}>Menu</button>

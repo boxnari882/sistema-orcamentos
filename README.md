@@ -11,7 +11,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 | Etapa | Conteúdo | Situação |
 | --- | --- | --- |
 | 1 | Login, usuários, veículos, orçamentos, leitura do texto do Cilia, comparativo de fornecedores, importação da planilha antiga | pronta |
-| 2 | Almoxarifado: separação por P.V no Tiny (JR e B&B), fotos, transferência almoxarifado → Oficina, relatórios | a fazer |
+| 2 | Almoxarifado: separação por P.V no Tiny (JR e B&B), fotos, transferência almoxarifado → Oficina, relatórios | pronta |
 | 3 | Dashboard e backup diário | a fazer |
 
 ## Como colocar no ar (uma vez)
@@ -19,7 +19,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 ### 1. Banco de dados no Supabase
 
 1. Em [supabase.com](https://supabase.com), crie um projeto (região São Paulo).
-2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**.
+2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql` (cada arquivo uma única vez, em ordem).
 3. Em **Authentication → Sign In / Providers → Email**, desligue **Allow new users to sign up**. Assim só quem você cadastrar entra.
 4. Em **Authentication → Users → Add user → Create new user**, crie o seu usuário (marque *Auto Confirm User*). O primeiro usuário vira administrador automaticamente. Os próximos você cria pela tela **Usuários** do sistema.
 5. Em **Project Settings → API Keys**, copie a *Project URL*, a *publishable key* e a *secret key*.
@@ -27,7 +27,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 ### 2. Site na Vercel
 
 1. Em [vercel.com](https://vercel.com) → **Add New → Project**, importe o repositório `sistema-orcamentos`.
-2. Em **Environment Variables**, cadastre as três variáveis de `.env.example` com os valores do Supabase.
+2. Em **Environment Variables**, cadastre as variáveis de `.env.example`: as três do Supabase e os tokens da API v2 do Tiny (`TINY_TOKEN_JR` e `TINY_TOKEN_BB`).
 3. Clique em **Deploy**. A cada mudança enviada ao GitHub, a Vercel publica sozinha.
 
 ## Desenvolvimento
@@ -49,3 +49,10 @@ QTD	CÓDIGO	TÍTULO	FORNECIMENTO	PREÇO	DESCONTO	PREÇO LÍQUIDO
 ```
 
 O formato antigo de 6 colunas (sem DESCONTO) também é aceito.
+
+## Almoxarifado e Tiny
+
+- A separação usa a API v2 do Tiny, com um token por empresa (`TINY_TOKEN_JR`, `TINY_TOKEN_BB`).
+- Ao finalizar, cada item bipado tem uma **saída** no depósito de origem e uma **entrada** no depósito de destino, com o P.V na observação. Os nomes dos depósitos ficam na tabela `empresas` (padrão: `almoxarifado` → `Oficina`) e precisam ser iguais aos do Tiny.
+- Cada lançamento é gravado em `movimentos_estoque`. Repetir a finalização nunca lança duas vezes. O estorno faz o movimento contrário.
+- Os itens de orçamento com o mesmo P.V (e mesma empresa) passam para SEPARADO.

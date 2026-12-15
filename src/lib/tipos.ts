@@ -78,3 +78,57 @@ export type ResumoOrcamento = {
   total_liquido: number;
   percentual: number;
 };
+
+export type Separacao = {
+  id: string;
+  empresa_id: number;
+  numero_pv: string;
+  id_separacao: string;
+  cliente: string;
+  observacao_interna: string;
+  data_pedido: string;
+  vendedor: string;
+  situacao: "em_separacao" | "finalizada" | "estornada";
+  responsavel: string;
+  ciclo: number;
+  iniciada_em: string;
+  finalizada_em: string | null;
+};
+
+export type ItemSeparacao = {
+  id: string;
+  separacao_id: string;
+  ordem: number;
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  localizacao: string;
+  imagem_url: string;
+  imagem_consultada: boolean;
+  qtd_bipada: number;
+  responsavel: string;
+};
+
+export type Movimento = {
+  id: number;
+  separacao_id: string | null;
+  empresa_id: number;
+  numero_pv: string;
+  codigo: string;
+  tipo: "E" | "S";
+  deposito: string;
+  quantidade: number;
+  estorno: boolean;
+  tiny_id: string;
+  saldo: number | null;
+  observacao: string;
+  em: string;
+};
+
+export const NOME_EMPRESA: Record<number, string> = { 1: "JR", 2: "B&B" };
+
+export const ROTULO_SEPARACAO: Record<Separacao["situacao"], string> = {
+  em_separacao: "Em separação",
+  finalizada: "Finalizada",
+  estornada: "Estornada",
+};
