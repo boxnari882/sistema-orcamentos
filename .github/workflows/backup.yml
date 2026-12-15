@@ -1,0 +1,67 @@
+# Backup diário do banco do Supabase.
+# O arquivo é criptografado com a senha BACKUP_SENHA antes de ser guardado,
+# porque os artefatos de um repositório público podem ser baixados por outras pessoas.
+# Fica guardado por 30 dias em Actions > Backup diário > (execução) > Artifacts.
+name: Backup diário
+
+on:
+  schedule:
+    - cron: "0 9 * * *" # 06:00 no horário de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Conferir segredos
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_SENHA" ]; then
+            echo "::error::Cadastre os segredos SUPABASE_DB_URL e BACKUP_SENHA (veja o README)."
+            exit 1
+          fi
+
+      - name: Instalar pg_dump 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Gerar backup
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          data=$(TZ=America/Sao_Paulo date +%Y-%m-%d)
+          mkdir -p backup
+          PG=/usr/lib/postgresql/17/bin
+          # Todas as tabelas do sistema (estrutura + dados).
+          $PG/pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-privileges --format=custom --file="backup/sistema-$data.dump"
+          # Usuários de login (só os dados), para conseguir restaurar os perfis.
+          $PG/pg_dump "$SUPABASE_DB_URL" --data-only --table=auth.users --table=auth.identities --no-owner --no-privileges --format=custom --file="backup/usuarios-$data.dump"
+          tar -czf "backup-$data.tar.gz" backup
+          echo "DATA=$data" >> "$GITHUB_ENV"
+          ls -lh backup
+
+      - name: Criptografar
+        env:
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            --output "backup-$DATA.tar.gz.gpg" "backup-$DATA.tar.gz" <<< "$BACKUP_SENHA"
+          rm -rf backup "backup-$DATA.tar.gz"
+
+      - name: Guardar
+        uses: actions/upload-artifact@v7
+        with:
+          name: backup-${{ env.DATA }}
+          path: backup-${{ env.DATA }}.tar.gz.gpg
+          retention-days: 30
+          if-no-files-found: error

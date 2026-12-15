@@ -12,7 +12,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 | --- | --- | --- |
 | 1 | Login, usuários, veículos, orçamentos, leitura do texto do Cilia, comparativo de fornecedores, importação da planilha antiga | pronta |
 | 2 | Almoxarifado: separação por P.V no Tiny (JR e B&B), fotos, transferência almoxarifado → Oficina, relatórios | pronta |
-| 3 | Dashboard e backup diário | a fazer |
+| 3 | Dashboard e backup diário | pronta |
 
 ## Como colocar no ar (uma vez)
 
@@ -29,6 +29,19 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 1. Em [vercel.com](https://vercel.com) → **Add New → Project**, importe o repositório `sistema-orcamentos`.
 2. Em **Environment Variables**, cadastre as variáveis de `.env.example`: as três do Supabase e os tokens da API v2 do Tiny (`TINY_TOKEN_JR` e `TINY_TOKEN_BB`).
 3. Clique em **Deploy**. A cada mudança enviada ao GitHub, a Vercel publica sozinha.
+
+### 3. Backup diário (GitHub Actions)
+
+Todo dia às 06:00 (Brasília) o GitHub copia o banco inteiro, criptografa com uma senha sua e guarda por 30 dias.
+
+1. No Supabase, clique em **Connect** (topo da página) e copie a URL do **Session pooler** (porta 5432). Troque `[YOUR-PASSWORD]` pela senha do banco (se não lembrar, redefina em **Project Settings → Database → Reset database password**).
+   Não use a "Direct connection": ela não funciona a partir do GitHub.
+2. No GitHub, em **Settings → Secrets and variables → Actions → New repository secret**, crie:
+   - `SUPABASE_DB_URL`: a URL do passo 1.
+   - `BACKUP_SENHA`: uma senha longa, só para os backups. **Guarde-a em lugar seguro**: sem ela o backup não abre.
+3. Em **Actions → Backup diário → Run workflow**, rode uma vez para testar. O arquivo fica em **Artifacts** no fim da página da execução.
+
+Para abrir um backup: `gpg -d backup-AAAA-MM-DD.tar.gz.gpg > backup.tar.gz` (pede a senha) e `tar -xzf backup.tar.gz`. Para restaurar as tabelas: `pg_restore --clean --if-exists --no-owner -d "URL_DO_BANCO" backup/sistema-AAAA-MM-DD.dump`.
 
 ## Desenvolvimento
 
@@ -56,6 +69,13 @@ O formato antigo de 6 colunas (sem DESCONTO) também é aceito.
 - Ao finalizar, cada item bipado tem uma **saída** no depósito de origem e uma **entrada** no depósito de destino, com o P.V na observação. Os nomes dos depósitos ficam na tabela `empresas` (padrão: `almoxarifado` → `Oficina`) e precisam ser iguais aos do Tiny.
 - Cada lançamento é gravado em `movimentos_estoque`. Repetir a finalização nunca lança duas vezes. O estorno faz o movimento contrário.
 - Os itens de orçamento com o mesmo P.V (e mesma empresa) passam para SEPARADO.
+
+## Dashboard
+
+- Indicadores: orçamentos em aberto, evolução geral, itens a pedir (com valor) e itens parados há 7 dias ou mais.
+- Prioridades: itens em PEDIR ou AGUARDAR há mais tempo, com os orçamentos prioritários primeiro.
+- A pedir por fornecimento, separações finalizadas por dia (últimos 14 dias) e evolução de cada orçamento.
+- Filtros por empresa e para incluir arquivados.
 
 ## Separação de insumos
 
