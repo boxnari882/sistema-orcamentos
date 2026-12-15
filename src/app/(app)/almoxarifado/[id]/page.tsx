@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_SEPARACAO, type ItemSeparacao, type Movimento, type Separacao } from "@/lib/tipos";
 
 type Aviso = { tipo: "ok" | "erro" | "alerta"; texto: string } | null;
+type Saldo = { origem: number | null; destino: number | null; erro?: string };
 
 export default function TelaSeparacao() {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +21,34 @@ export default function TelaSeparacao() {
   const [fotoGrande, setFotoGrande] = useState("");
   const leitor = useRef<HTMLInputElement>(null);
   const buscandoFotos = useRef(false);
+  const [saldos, setSaldos] = useState<Record<string, Saldo>>({});
+  const [depositos, setDepositos] = useState({ origem: "almoxarifado", destino: "Oficina" });
+  const [buscandoSaldos, setBuscandoSaldos] = useState(false);
+  const saldosIniciados = useRef(false);
+
+  const atualizarSaldos = useCallback(async () => {
+    setBuscandoSaldos(true);
+    try {
+      let restantes: string[] | undefined;
+      for (let n = 0; n < 10; n++) {
+        const r = await api<{ saldos: Record<string, Saldo>; restantes: string[]; depositos: { origem: string; destino: string } }>("/api/tiny/saldos", { separacaoId: id, itemIds: restantes });
+        setSaldos((atual) => ({ ...atual, ...r.saldos }));
+        setDepositos(r.depositos);
+        if (!r.restantes.length) break;
+        restantes = r.restantes;
+      }
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: `Saldos: ${(e as Error).message}` });
+    }
+    setBuscandoSaldos(false);
+  }, [id]);
+
+  // Busca os saldos uma vez, depois que as fotos terminarem (para não disputar o limite do Tiny).
+  useEffect(() => {
+    if (saldosIniciados.current || !itens.length || itens.some((i) => !i.imagem_consultada)) return;
+    saldosIniciados.current = true;
+    Promise.resolve().then(atualizarSaldos);
+  }, [itens, atualizarSaldos]);
 
   const carregar = useCallback(async () => {
     const sb = supabase();
@@ -119,6 +148,7 @@ export default function TelaSeparacao() {
         const r = await api<{ pendentes: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
         await carregar();
         if (r.pendentes <= 0) {
+          atualizarSaldos();
           setAviso({ tipo: "ok", texto: acao === "finalizar" ? "Separação finalizada e estoque transferido." : "Transferências estornadas." });
           break;
         }
@@ -184,7 +214,7 @@ export default function TelaSeparacao() {
       <div className="cartao overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
-            <tr><th className="px-2 py-2">Foto</th><th className="px-2 py-2">Descrição</th><th className="px-2 py-2">SKU</th><th className="px-2 py-2">Localização</th><th className="px-2 py-2 text-right">Qtd</th><th className="px-2 py-2 text-right">Bipado</th><th className="px-2 py-2 text-center">Separado</th><th className="px-2 py-2">Responsável</th></tr>
+            <tr><th className="px-2 py-2">Foto</th><th className="px-2 py-2">Descrição</th><th className="px-2 py-2">SKU</th><th className="px-2 py-2">Localização</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.origem}</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.destino}</th><th className="px-2 py-2 text-right">Qtd</th><th className="px-2 py-2 text-right">Bipado</th><th className="px-2 py-2 text-center">Separado</th><th className="px-2 py-2">Responsável</th></tr>
           </thead>
           <tbody>
             {itens.map((i) => {
@@ -202,6 +232,8 @@ export default function TelaSeparacao() {
                   <td className="px-2 py-1">{i.descricao}</td>
                   <td className="px-2 py-1 font-mono text-xs">{i.codigo}</td>
                   <td className="px-2 py-1">{i.localizacao}</td>
+                  <td className="px-2 py-1 text-right tabular-nums" title={saldos[i.id]?.erro}>{mostrarSaldo(saldos[i.id]?.origem, saldos[i.id], buscandoSaldos, !completo && emSeparacao && (saldos[i.id]?.origem ?? 0) < Number(i.quantidade) - Number(i.qtd_bipada))}</td>
+                  <td className="px-2 py-1 text-right tabular-nums" title={saldos[i.id]?.erro}>{mostrarSaldo(saldos[i.id]?.destino, saldos[i.id], buscandoSaldos, false)}</td>
                   <td className="px-2 py-1 text-right tabular-nums">{Number(i.quantidade)}</td>
                   <td className="px-2 py-1 text-right font-semibold tabular-nums">{Number(i.qtd_bipada)}</td>
                   <td className="px-2 py-1 text-center">
@@ -226,6 +258,7 @@ export default function TelaSeparacao() {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        <button className="botao-secundario" disabled={buscandoSaldos} onClick={atualizarSaldos}>{buscandoSaldos ? "Atualizando saldos..." : "Atualizar saldos"}</button>
         {emSeparacao && (
           <button className="botao" disabled={Boolean(ocupado) || completos === 0} onClick={finalizar}>
             {tudoCompleto ? "Finalizar e transferir estoque" : "Finalizar (parcial)"}
@@ -272,4 +305,11 @@ export default function TelaSeparacao() {
       )}
     </div>
   );
+}
+
+function mostrarSaldo(valor: number | null | undefined, saldo: Saldo | undefined, carregando: boolean, falta: boolean) {
+  if (!saldo) return <span className="text-slate-400">{carregando ? "..." : "-"}</span>;
+  if (saldo.erro) return <span className="text-red-500">erro</span>;
+  if (valor === null || valor === undefined) return <span className="text-slate-400">-</span>;
+  return <span className={falta ? "rounded bg-red-600 px-1 font-semibold text-white" : ""}>{valor}</span>;
 }
