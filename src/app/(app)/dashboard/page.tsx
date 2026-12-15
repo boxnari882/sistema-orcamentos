@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Carregando } from "@/components/Carregando";
 import { BarraProgresso } from "@/components/Situacao";
 import { brl, diasDesde, mostrarPlaca } from "@/lib/formato";
@@ -235,7 +235,7 @@ export default function Dashboard() {
             </h2>
             <button className="text-sm text-slate-600 hover:underline" onClick={() => setPainel(null)}>fechar ✕</button>
           </div>
-          <TabelaItens itens={detalhe.itens} porId={dados.porId} vazio="Nenhum item." />
+          <TabelaItens itens={detalhe.itens} porId={dados.porId} vazio="Nenhum item." agruparPorFornecimento={detalhe.agrupar} />
         </div>
       )}
 
@@ -438,8 +438,12 @@ function DistribuicaoSituacoes({
   );
 }
 
+function nomeFornecimento(valor: string) {
+  return valor.trim() || "(sem fornecimento)";
+}
+
 function chaveFornecimento(valor: string) {
-  return (valor.trim() || "(sem fornecimento)").toLocaleLowerCase("pt-BR");
+  return nomeFornecimento(valor).toLocaleLowerCase("pt-BR");
 }
 
 function valorTotal(itens: ItemPendente[]) {
@@ -448,7 +452,14 @@ function valorTotal(itens: ItemPendente[]) {
 
 function montarPainel(p: Painel, pendentes: ItemPendente[], parados: ItemPendente[]) {
   const r = montarPainelSemOrdem(p, pendentes, parados);
-  return { ...r, itens: [...r.itens].sort((a, b) => a.situacao_desde.localeCompare(b.situacao_desde)) };
+  // "Itens a pedir": agrupado por fornecimento, em ordem alfabética.
+  const agrupar = p.tipo === "situacao" && p.situacao === "PEDIR";
+  const itens = [...r.itens].sort(
+    (a, b) =>
+      (agrupar ? nomeFornecimento(a.fornecimento).localeCompare(nomeFornecimento(b.fornecimento), "pt-BR", { sensitivity: "base" }) : 0) ||
+      a.situacao_desde.localeCompare(b.situacao_desde),
+  );
+  return { ...r, itens, agrupar };
 }
 
 function montarPainelSemOrdem(p: Painel, pendentes: ItemPendente[], parados: ItemPendente[]) {
@@ -464,7 +475,19 @@ function montarPainelSemOrdem(p: Painel, pendentes: ItemPendente[], parados: Ite
   return { titulo: `Itens em ${p.situacao}`, itens: pendentes.filter((i) => i.situacao === p.situacao) };
 }
 
-function TabelaItens({ itens, porId, vazio }: { itens: ItemPendente[]; porId: Map<string, ResumoOrcamento>; vazio: string }) {
+function TabelaItens({
+  itens,
+  porId,
+  vazio,
+  agruparPorFornecimento,
+}: {
+  itens: ItemPendente[];
+  porId: Map<string, ResumoOrcamento>;
+  vazio: string;
+  agruparPorFornecimento?: boolean;
+}) {
+  const grupos = new Map<string, ItemPendente[]>();
+  if (agruparPorFornecimento) itens.forEach((i) => grupos.set(chaveFornecimento(i.fornecimento), [...(grupos.get(chaveFornecimento(i.fornecimento)) ?? []), i]));
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -479,11 +502,23 @@ function TabelaItens({ itens, porId, vazio }: { itens: ItemPendente[]; porId: Ma
           </tr>
         </thead>
         <tbody>
-          {itens.map((i) => {
+          {itens.map((i, n) => {
             const o = porId.get(i.orcamento_id)!;
             const dias = diasDesde(i.situacao_desde);
+            const grupo = grupos.get(chaveFornecimento(i.fornecimento));
+            const novoGrupo = agruparPorFornecimento && (n === 0 || chaveFornecimento(itens[n - 1].fornecimento) !== chaveFornecimento(i.fornecimento));
             return (
-              <tr key={i.id} className="border-b last:border-0">
+              <Fragment key={i.id}>
+              {novoGrupo && grupo && (
+                <tr className="border-b bg-slate-100">
+                  <td colSpan={4} className="px-1 py-1.5 font-semibold">
+                    {nomeFornecimento(i.fornecimento)} <span className="font-normal text-slate-500">({grupo.length} {grupo.length === 1 ? "item" : "itens"})</span>
+                  </td>
+                  <td className="whitespace-nowrap py-1.5 pr-2 text-right font-semibold tabular-nums">{brl(valorTotal(grupo))}</td>
+                  <td />
+                </tr>
+              )}
+              <tr className="border-b last:border-0">
                 <td className="py-1 pr-2 align-top">
                   <Link href={`/orcamentos/${o.id}`} className="font-medium text-blue-700 hover:underline">{o.numero}</Link>
                   {o.prioritario && <span className="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">PRIORITÁRIO</span>}
@@ -503,6 +538,7 @@ function TabelaItens({ itens, porId, vazio }: { itens: ItemPendente[]; porId: Ma
                   {dias} dia(s)
                 </td>
               </tr>
+              </Fragment>
             );
           })}
           {itens.length === 0 && (
