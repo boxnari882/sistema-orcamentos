@@ -14,7 +14,16 @@ export function supabase(): SupabaseClient {
         "Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (veja o README).",
       );
     }
-    cliente = createClient(url, chave);
+    cliente = createClient(origemSupabase(url), chave);
   }
   return cliente;
+}
+
+/** Aceita a URL com ou sem caminho (ex.: ".../rest/v1/") e usa só o endereço do projeto. */
+export function origemSupabase(url: string): string {
+  try {
+    return new URL(url.trim()).origin;
+  } catch {
+    return url.trim().replace(/\/+$/, "");
+  }
 }
