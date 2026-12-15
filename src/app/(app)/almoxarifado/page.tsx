@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Bloqueio, Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_SEPARACAO, type Separacao } from "@/lib/tipos";
@@ -51,7 +52,7 @@ export default function Almoxarifado() {
   async function confirmar() {
     if (consulta?.existente) return router.push(`/almoxarifado/${consulta.existente.id}`);
     setErro("");
-    setOcupado("Carregando a separação...");
+    setOcupado("Carregando os itens do P.V no sistema...");
     try {
       const r = await api<{ id: string }>("/api/tiny/separacao", { empresaId: Number(empresaId), numero });
       router.push(`/almoxarifado/${r.id}`);
@@ -94,8 +95,9 @@ export default function Almoxarifado() {
           <input className="campo w-40" inputMode="numeric" value={numero} onChange={(e) => { setNumero(e.target.value); setConsulta(null); }} />
         </div>
         <button className="botao" disabled={!empresaId || !numero.trim() || Boolean(ocupado)}>Buscar P.V</button>
-        {ocupado && <span className="text-sm text-slate-500">{ocupado}</span>}
       </form>
+
+      {ocupado && (ocupado.startsWith("Carregando") ? <Bloqueio texto={ocupado} /> : <Carregando texto={ocupado} />)}
 
       {erro && <p className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700">{erro}</p>}
 

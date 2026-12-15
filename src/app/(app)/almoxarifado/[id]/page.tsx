@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Bloqueio, Carregando, Spinner } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_SEPARACAO, type ItemSeparacao, type Movimento, type Separacao } from "@/lib/tipos";
@@ -144,7 +145,7 @@ export default function TelaSeparacao() {
     setAviso(null);
     try {
       for (let n = 0; n < 20; n++) {
-        setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : "Estornando no Tiny...");
+        setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : "Lançando o estorno no Tiny...");
         const r = await api<{ pendentes: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
         await carregar();
         if (r.pendentes <= 0) {
@@ -174,7 +175,7 @@ export default function TelaSeparacao() {
     await carregar();
   }
 
-  if (!sep) return <p className="text-sm text-slate-500">{aviso?.texto ?? "Carregando..."}</p>;
+  if (!sep) return aviso ? <p className="text-sm text-red-600">{aviso.texto}</p> : <Carregando texto="Carregando a separação..." />;
 
   const corAviso = aviso?.tipo === "ok" ? "border-green-300 bg-green-50 text-green-800" : aviso?.tipo === "alerta" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-red-300 bg-red-50 text-red-800";
 
@@ -209,7 +210,9 @@ export default function TelaSeparacao() {
       )}
 
       {aviso && <div className={`rounded border p-3 text-sm font-medium ${corAviso}`}>{aviso.texto}</div>}
-      {ocupado && <div className="rounded border border-blue-300 bg-blue-50 p-3 text-sm text-blue-800">{ocupado}</div>}
+      {ocupado && <Bloqueio texto={ocupado} />}
+      {!ocupado && itens.some((i) => !i.imagem_consultada) && <Carregando texto="Buscando as fotos dos produtos no Tiny..." />}
+      {!ocupado && buscandoSaldos && <Carregando texto="Buscando os saldos de estoque no Tiny..." />}
 
       <div className="cartao overflow-x-auto p-0">
         <table className="w-full text-sm">
@@ -258,7 +261,7 @@ export default function TelaSeparacao() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button className="botao-secundario" disabled={buscandoSaldos} onClick={atualizarSaldos}>{buscandoSaldos ? "Atualizando saldos..." : "Atualizar saldos"}</button>
+        <button className="botao-secundario" disabled={buscandoSaldos} onClick={atualizarSaldos}>{buscandoSaldos ? <><Spinner className="h-4 w-4" /> Atualizando saldos...</> : "Atualizar saldos"}</button>
         {emSeparacao && (
           <button className="botao" disabled={Boolean(ocupado) || completos === 0} onClick={finalizar}>
             {tudoCompleto ? "Finalizar e transferir estoque" : "Finalizar (parcial)"}

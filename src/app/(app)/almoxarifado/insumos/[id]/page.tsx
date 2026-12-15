@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Bloqueio, Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_RETIRADA, type ItemRetirada, type Movimento, type RetiradaInsumos } from "@/lib/tipos";
@@ -59,7 +60,7 @@ export default function DetalheRetirada() {
     await carregar();
   }
 
-  if (!ret) return <p className="text-sm text-slate-500">{erro || "Carregando..."}</p>;
+  if (!ret) return erro ? <p className="text-sm text-red-600">{erro}</p> : <Carregando texto="Carregando a retirada..." />;
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 print:max-w-none">
@@ -81,7 +82,7 @@ export default function DetalheRetirada() {
       </div>
 
       {erro && <p className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700 print:hidden">{erro}</p>}
-      {ocupado && <p className="rounded border border-blue-300 bg-blue-50 p-2 text-sm text-blue-800 print:hidden">{ocupado}</p>}
+      {ocupado && <Bloqueio texto={ocupado} />}
 
       <div className="cartao space-y-4 print:border-0 print:shadow-none">
         <div>

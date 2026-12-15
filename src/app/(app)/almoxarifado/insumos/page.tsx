@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bloqueio, Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { lerValor } from "@/lib/cilia";
 import { supabase } from "@/lib/supabase";
@@ -184,7 +185,7 @@ export default function Insumos() {
           </form>
 
           {aviso && <div className={`rounded border p-3 text-sm font-medium ${corAviso}`}>{aviso.texto}</div>}
-          {ocupado && <div className="rounded border border-blue-300 bg-blue-50 p-3 text-sm text-blue-800">{ocupado}</div>}
+          {ocupado && (/Transferindo|Registrando/.test(ocupado) ? <Bloqueio texto={ocupado} /> : <Carregando texto={ocupado} />)}
 
           <div className="cartao p-0">
             <div className="flex flex-wrap items-center gap-3 border-b px-3 py-2">

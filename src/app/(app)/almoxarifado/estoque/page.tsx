@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { NOME_EMPRESA } from "@/lib/tipos";
 
@@ -46,6 +47,7 @@ export default function ConsultaEstoque() {
         </div>
         <button className="botao" disabled={ocupado || busca.trim().length < 2}>{ocupado ? "Consultando..." : "Consultar"}</button>
       </form>
+      {ocupado && <Carregando texto="Consultando o estoque no Tiny..." />}
       {erro && <p className="text-sm text-red-600">{erro}</p>}
       {produtos && (
         <div className="cartao overflow-x-auto p-0">
