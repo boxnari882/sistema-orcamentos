@@ -1,0 +1,80 @@
+export const SITUACOES = ["PEDIR", "AGUARDAR", "PEDIDO", "RESERVADO", "ESTOQUE", "SEPARADO"] as const;
+export type Situacao = (typeof SITUACOES)[number];
+
+/** Situações que contam como concluídas no percentual do orçamento. */
+export const SITUACOES_CONCLUIDAS: Situacao[] = ["ESTOQUE", "SEPARADO"];
+
+export const COR_SITUACAO: Record<Situacao, string> = {
+  PEDIR: "bg-red-100 text-red-800 border-red-200",
+  AGUARDAR: "bg-amber-100 text-amber-800 border-amber-200",
+  PEDIDO: "bg-blue-100 text-blue-800 border-blue-200",
+  RESERVADO: "bg-violet-100 text-violet-800 border-violet-200",
+  ESTOQUE: "bg-teal-100 text-teal-800 border-teal-200",
+  SEPARADO: "bg-green-100 text-green-800 border-green-200",
+};
+
+export type Empresa = { id: number; nome: string };
+
+export type Veiculo = {
+  id: string;
+  placa: string;
+  modelo: string;
+  ano: string;
+  chassi: string;
+  cor: string;
+  cliente: string;
+};
+
+export type Orcamento = {
+  id: string;
+  numero: string;
+  empresa_id: number;
+  veiculo_id: string | null;
+  seguradora: string;
+  prioritario: boolean;
+  observacao: string;
+  arquivado: boolean;
+  criado_em: string;
+};
+
+export type Item = {
+  id: string;
+  orcamento_id: string;
+  ordem: number;
+  qtd: number;
+  codigo: string;
+  titulo: string;
+  fornecimento: string;
+  preco_original: number;
+  desconto: number;
+  preco_liquido: number;
+  sku: string;
+  pv: string;
+  situacao: Situacao;
+  situacao_desde: string;
+};
+
+export type Fornecedor = { id: string; nome: string; ativo: boolean };
+
+export type Cotacao = { item_id: string; fornecedor_id: string; preco: number };
+
+export type ResumoOrcamento = {
+  id: string;
+  numero: string;
+  empresa_id: number;
+  empresa: string;
+  prioritario: boolean;
+  arquivado: boolean;
+  criado_em: string;
+  seguradora: string;
+  placa: string | null;
+  modelo: string | null;
+  total_itens: number;
+  itens_concluidos: number;
+  itens_pedir: number;
+  itens_aguardar: number;
+  itens_pedido: number;
+  total_original: number;
+  total_liquido: number;
+  percentual: number;
+};
