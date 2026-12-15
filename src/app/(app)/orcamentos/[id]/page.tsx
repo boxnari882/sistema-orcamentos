@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FiltroColuna, type Ordem, type ValorColuna } from "@/components/FiltroColuna";
 import { BarraProgresso, EtiquetaSituacao } from "@/components/Situacao";
 import { lerTabelaCilia, lerValor } from "@/lib/cilia";
 import { brl, diasDesde, mostrarPlaca } from "@/lib/formato";
@@ -21,6 +22,38 @@ import {
 
 type CampoTexto = "codigo" | "titulo" | "fornecimento" | "sku" | "pv";
 type CampoNumero = "qtd" | "preco_original" | "preco_liquido";
+type Coluna = CampoTexto | CampoNumero | "situacao";
+
+const COLUNAS: { coluna: Coluna; titulo: string; classe: string; direita?: boolean }[] = [
+  { coluna: "qtd", titulo: "Qtd", classe: "min-w-16" },
+  { coluna: "codigo", titulo: "Código", classe: "min-w-44" },
+  { coluna: "titulo", titulo: "Título", classe: "min-w-80" },
+  { coluna: "fornecimento", titulo: "Fornecimento", classe: "min-w-36" },
+  { coluna: "preco_original", titulo: "Preço original", classe: "min-w-32 text-right", direita: true },
+  { coluna: "preco_liquido", titulo: "Preço líquido", classe: "min-w-32 text-right", direita: true },
+  { coluna: "sku", titulo: "SKU", classe: "min-w-24" },
+  { coluna: "pv", titulo: "P.V", classe: "min-w-20" },
+  { coluna: "situacao", titulo: "Situação", classe: "min-w-32" },
+];
+
+/** Valor de uma célula para filtrar (chave), mostrar na lista (rótulo) e ordenar. */
+function valorDaColuna(i: Item, c: Coluna): ValorColuna & { ordem: string | number } {
+  if (c === "situacao") return { chave: i.situacao, rotulo: i.situacao, ordem: SITUACOES.indexOf(i.situacao) };
+  if (c === "qtd" || c === "preco_original" || c === "preco_liquido") {
+    const n = Number(i[c] ?? 0);
+    const rotulo = c === "qtd" ? n.toLocaleString("pt-BR") : n.toLocaleString("pt-BR", { minimumFractionDigits: 2 });
+    return { chave: String(n), rotulo, ordem: n };
+  }
+  const texto = String(i[c] ?? "").trim();
+  return { chave: texto.toLocaleLowerCase("pt-BR"), rotulo: texto || "(vazio)", ordem: texto.toLocaleLowerCase("pt-BR") };
+}
+
+function comparar(a: string | number, b: string | number) {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  const x = String(a), y = String(b);
+  if (!x !== !y) return x ? -1 : 1; // vazios no fim
+  return x.localeCompare(y, "pt-BR", { numeric: true });
+}
 
 export default function DetalheOrcamento() {
   const { id } = useParams<{ id: string }>();
@@ -32,7 +65,8 @@ export default function DetalheOrcamento() {
   const [cotacoes, setCotacoes] = useState<Cotacao[]>([]);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [filtro, setFiltro] = useState<Situacao | "">("");
-  const [filtroFornecimento, setFiltroFornecimento] = useState("");
+  const [ocultos, setOcultos] = useState<Partial<Record<Coluna, Set<string>>>>({});
+  const [ordenacao, setOrdenacao] = useState<{ coluna: Coluna; ordem: Ordem } | null>(null);
   const [erro, setErro] = useState("");
   const [mostrarCotacoes, setMostrarCotacoes] = useState(true);
   const [textoNovos, setTextoNovos] = useState("");
@@ -147,22 +181,29 @@ export default function DetalheOrcamento() {
     router.push("/orcamentos");
   }
 
-  const opcoesFornecimento = useMemo(() => {
-    const mapa = new Map<string, string>();
+  const passaFiltros = useCallback(
+    (i: Item, exceto?: Coluna) =>
+      COLUNAS.every(({ coluna }) => coluna === exceto || !ocultos[coluna]?.has(valorDaColuna(i, coluna).chave)),
+    [ocultos],
+  );
+  const itensFiltrados = useMemo(() => itens.filter((i) => passaFiltros(i)), [itens, passaFiltros]);
+  const filtrosAtivos = COLUNAS.some(({ coluna }) => (ocultos[coluna]?.size ?? 0) > 0) || ordenacao !== null;
+
+  /** Valores da lista de cada coluna: os das linhas que passam nos outros filtros, mais os já ocultos. */
+  function valoresDaColuna(c: Coluna): ValorColuna[] {
+    const mapa = new Map<string, ValorColuna & { ordem: string | number }>();
     itens.forEach((i) => {
-      const chave = chaveFornecimento(i.fornecimento);
-      if (!mapa.has(chave)) mapa.set(chave, (i.fornecimento ?? "").trim() || "(vazio)");
+      const v = valorDaColuna(i, c);
+      if (!mapa.has(v.chave) && (passaFiltros(i, c) || ocultos[c]?.has(v.chave))) mapa.set(v.chave, v);
     });
-    return [...mapa.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
-  }, [itens]);
-  const fornecimentoAtivo = opcoesFornecimento.some(([c]) => c === filtroFornecimento) ? filtroFornecimento : "";
-  const itensDoFornecimento = fornecimentoAtivo ? itens.filter((i) => chaveFornecimento(i.fornecimento) === fornecimentoAtivo) : itens;
+    return [...mapa.values()].sort((a, b) => comparar(a.ordem, b.ordem));
+  }
 
   const contagem = useMemo(() => {
     const c = Object.fromEntries(SITUACOES.map((s) => [s, 0])) as Record<Situacao, number>;
-    itensDoFornecimento.forEach((i) => c[i.situacao]++);
+    itensFiltrados.forEach((i) => c[i.situacao]++);
     return c;
-  }, [itensDoFornecimento]);
+  }, [itensFiltrados]);
 
   const totais = useMemo(() => {
     const original = itens.reduce((s, i) => s + Number(i.qtd) * Number(i.preco_original), 0);
@@ -171,7 +212,13 @@ export default function DetalheOrcamento() {
     return { original, liquido, percentual: itens.length ? Math.round((100 * concluidos) / itens.length) : 0 };
   }, [itens]);
 
-  const visiveis = filtro ? itensDoFornecimento.filter((i) => i.situacao === filtro) : itensDoFornecimento;
+  const filtrados = filtro ? itensFiltrados.filter((i) => i.situacao === filtro) : itensFiltrados;
+  const visiveis = ordenacao
+    ? [...filtrados].sort((a, b) => {
+        const r = comparar(valorDaColuna(a, ordenacao.coluna).ordem, valorDaColuna(b, ordenacao.coluna).ordem);
+        return ordenacao.ordem === "asc" ? r : -r;
+      })
+    : filtrados;
   const todosMarcados = visiveis.length > 0 && visiveis.every((i) => selecionados.has(i.id));
 
   function precoCotacao(itemId: string, fornecedorId: string) {
@@ -231,22 +278,18 @@ export default function DetalheOrcamento() {
 
       <div className="flex flex-wrap items-center gap-2">
         <button className={`rounded border px-2 py-1 text-xs ${filtro === "" ? "border-slate-800 bg-slate-800 text-white" : "bg-white"}`} onClick={() => setFiltro("")}>
-          Todos ({itensDoFornecimento.length})
+          Todos ({itensFiltrados.length})
         </button>
         {SITUACOES.map((s) => (
           <button key={s} className={`rounded border px-2 py-1 text-xs font-medium ${COR_SITUACAO[s]} ${filtro === s ? "ring-2 ring-slate-800" : ""}`} onClick={() => setFiltro(filtro === s ? "" : s)}>
             {s} ({contagem[s]})
           </button>
         ))}
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          Fornecimento:
-          <select className="campo w-auto py-1 text-xs" value={fornecimentoAtivo} onChange={(e) => setFiltroFornecimento(e.target.value)}>
-            <option value="">Todos</option>
-            {opcoesFornecimento.map(([chave, nome]) => (
-              <option key={chave} value={chave}>{nome}</option>
-            ))}
-          </select>
-        </label>
+        {filtrosAtivos && (
+          <button className="text-xs text-blue-700 underline" onClick={() => { setOcultos({}); setOrdenacao(null); }}>
+            limpar filtros das colunas
+          </button>
+        )}
         <label className="ml-auto flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={mostrarCotacoes} onChange={(e) => setMostrarCotacoes(e.target.checked)} /> Comparativo de fornecedores
         </label>
@@ -284,15 +327,19 @@ export default function DetalheOrcamento() {
                   onChange={(e) => setSelecionados(e.target.checked ? new Set(visiveis.map((i) => i.id)) : new Set())}
                 />
               </th>
-              <th className="px-1 py-2 min-w-14">Qtd</th>
-              <th className="px-1 py-2 min-w-44">Código</th>
-              <th className="px-1 py-2 min-w-80">Título</th>
-              <th className="px-1 py-2 min-w-32">Fornecimento</th>
-              <th className="px-1 py-2 min-w-28 text-right">Preço original</th>
-              <th className="px-1 py-2 min-w-28 text-right">Preço líquido</th>
-              <th className="px-1 py-2 min-w-24">SKU</th>
-              <th className="px-1 py-2 min-w-20">P.V</th>
-              <th className="px-1 py-2 min-w-32">Situação</th>
+              {COLUNAS.map(({ coluna, titulo, classe, direita }) => (
+                <th key={coluna} className={`px-1 py-2 ${classe}`}>
+                  <FiltroColuna
+                    titulo={titulo}
+                    valores={valoresDaColuna(coluna)}
+                    ocultos={ocultos[coluna] ?? new Set()}
+                    ordem={ordenacao?.coluna === coluna ? ordenacao.ordem : null}
+                    aplicar={(novos) => setOcultos((o) => ({ ...o, [coluna]: novos }))}
+                    ordenar={(ordem) => setOrdenacao({ coluna, ordem })}
+                    alinharDireita={direita}
+                  />
+                </th>
+              ))}
               {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="px-1 py-2 min-w-24 text-right">{f.nome}</th>)}
             </tr>
           </thead>
@@ -459,8 +506,4 @@ function CampoNumerico({ item, campo, salvar, moeda }: { item: Item; campo: Camp
       }}
     />
   );
-}
-
-function chaveFornecimento(valor: string | null | undefined) {
-  return (valor ?? "").trim().toLocaleLowerCase("pt-BR");
 }
