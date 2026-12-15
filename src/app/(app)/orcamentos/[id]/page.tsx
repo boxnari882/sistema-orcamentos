@@ -24,17 +24,21 @@ type CampoTexto = "codigo" | "titulo" | "fornecimento" | "sku" | "pv";
 type CampoNumero = "qtd" | "preco_original" | "preco_liquido";
 type Coluna = CampoTexto | CampoNumero | "situacao";
 
-const COLUNAS: { coluna: Coluna; titulo: string; classe: string; direita?: boolean; filtro?: boolean }[] = [
-  { coluna: "qtd", titulo: "Qtd", classe: "min-w-16" },
-  { coluna: "codigo", titulo: "Código", classe: "min-w-44" },
-  { coluna: "titulo", titulo: "Título", classe: "min-w-80" },
-  { coluna: "fornecimento", titulo: "Fornecimento", classe: "min-w-36", filtro: true },
-  { coluna: "preco_original", titulo: "Preço original", classe: "min-w-32 text-right", direita: true },
-  { coluna: "preco_liquido", titulo: "Preço líquido", classe: "min-w-32 text-right", direita: true },
-  { coluna: "sku", titulo: "SKU", classe: "min-w-24" },
-  { coluna: "pv", titulo: "P.V", classe: "min-w-20" },
-  { coluna: "situacao", titulo: "Situação", classe: "min-w-32" },
+/** Larguras em px; o Título (sem largura) fica com o espaço que sobrar. */
+const COLUNAS: { coluna: Coluna; titulo: string; largura?: number; filtro?: boolean }[] = [
+  { coluna: "qtd", titulo: "Qtd", largura: 52 },
+  { coluna: "codigo", titulo: "Código", largura: 130 },
+  { coluna: "titulo", titulo: "Título" },
+  { coluna: "fornecimento", titulo: "Fornecimento", largura: 160, filtro: true },
+  { coluna: "preco_original", titulo: "Preço original", largura: 110 },
+  { coluna: "preco_liquido", titulo: "Preço líquido", largura: 110 },
+  { coluna: "sku", titulo: "SKU", largura: 100 },
+  { coluna: "pv", titulo: "P.V", largura: 80 },
+  { coluna: "situacao", titulo: "Situação", largura: 120 },
 ];
+const LARGURA_SELECAO = 36;
+const LARGURA_COTACAO = 100;
+const LARGURA_MINIMA_TITULO = 240;
 
 /** Valor de uma célula para filtrar (chave), mostrar na lista (rótulo) e ordenar. */
 function valorDaColuna(i: Item, c: Coluna): ValorColuna & { ordem: string | number } {
@@ -317,8 +321,22 @@ export default function DetalheOrcamento() {
       )}
 
       <div className="cartao overflow-x-auto p-0">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
+        <table
+          className="w-full table-fixed text-sm"
+          style={{
+            minWidth:
+              LARGURA_SELECAO +
+              LARGURA_MINIMA_TITULO +
+              COLUNAS.reduce((s, c) => s + (c.largura ?? 0), 0) +
+              (mostrarCotacoes ? fornecedores.length * LARGURA_COTACAO : 0),
+          }}
+        >
+          <colgroup>
+            <col style={{ width: LARGURA_SELECAO }} />
+            {COLUNAS.map((c) => <col key={c.coluna} style={c.largura ? { width: c.largura } : undefined} />)}
+            {mostrarCotacoes && fornecedores.map((f) => <col key={f.id} style={{ width: LARGURA_COTACAO }} />)}
+          </colgroup>
+          <thead className="border-b bg-slate-50 text-center text-xs uppercase text-slate-500">
             <tr>
               <th className="px-2 py-2">
                 <input
@@ -327,8 +345,8 @@ export default function DetalheOrcamento() {
                   onChange={(e) => setSelecionados(e.target.checked ? new Set(visiveis.map((i) => i.id)) : new Set())}
                 />
               </th>
-              {COLUNAS.map(({ coluna, titulo, classe, direita, filtro: temFiltro }) => (
-                <th key={coluna} className={`px-1 py-2 ${classe}`}>
+              {COLUNAS.map(({ coluna, titulo, filtro: temFiltro }) => (
+                <th key={coluna} className="px-1 py-2 text-center">
                   {!temFiltro ? titulo : <FiltroColuna
                     titulo={titulo}
                     valores={valoresDaColuna(coluna)}
@@ -336,11 +354,10 @@ export default function DetalheOrcamento() {
                     ordem={ordenacao?.coluna === coluna ? ordenacao.ordem : null}
                     aplicar={(novos) => setOcultos((o) => ({ ...o, [coluna]: novos }))}
                     ordenar={(ordem) => setOrdenacao({ coluna, ordem })}
-                    alinharDireita={direita}
                   />}
                 </th>
               ))}
-              {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="px-1 py-2 min-w-24 text-right">{f.nome}</th>)}
+              {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="truncate px-1 py-2 text-center" title={f.nome}>{f.nome}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -381,7 +398,7 @@ export default function DetalheOrcamento() {
                     </div>
                   </td>
                   <td className="px-1"><CampoLivre item={i} campo="titulo" salvar={alterarItens} multilinha /></td>
-                  <td className="px-1"><CampoLivre item={i} campo="fornecimento" salvar={alterarItens} /></td>
+                  <td className="px-1"><CampoLivre item={i} campo="fornecimento" salvar={alterarItens} multilinha /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_original" salvar={alterarItens} moeda /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_liquido" salvar={alterarItens} moeda /></td>
                   <td className="px-1"><CampoLivre item={i} campo="sku" salvar={alterarItens} mono /></td>
@@ -499,8 +516,7 @@ function CampoLivre({ item, campo, salvar, mono, multilinha }: { item: Item; cam
   return (
     <input
       key={`${item.id}-${campo}-${item[campo]}`}
-      className={`campo-tabela ${mono ? "font-mono text-xs" : ""}`}
-      size={Math.max(4, String(item[campo]).length + 1)}
+      className={`campo-tabela min-w-0 ${mono ? "font-mono text-xs" : ""}`}
       defaultValue={item[campo]}
       onBlur={(e) => aoSair(e.target.value)}
     />
