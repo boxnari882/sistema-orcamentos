@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiltroColuna, type Ordem, type ValorColuna } from "@/components/FiltroColuna";
 import { BarraProgresso, EtiquetaSituacao } from "@/components/Situacao";
 import { lerTabelaCilia, lerValor } from "@/lib/cilia";
+import { excluirOrcamento } from "@/lib/excluirOrcamento";
 import { brl, diasDesde, mostrarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
 import {
@@ -178,13 +179,6 @@ export default function DetalheOrcamento() {
     setTextoNovos("");
   }
 
-  async function excluirOrcamento() {
-    if (!orc || !confirm(`Excluir o orçamento ${orc.numero} e todos os itens? Isso não pode ser desfeito.`)) return;
-    const { error } = await supabase().from("orcamentos").delete().eq("id", orc.id);
-    if (error) return setErro(error.message);
-    router.push("/orcamentos");
-  }
-
   const passaFiltros = useCallback(
     (i: Item, exceto?: Coluna) =>
       COLUNAS.every(({ coluna }) => coluna === exceto || !ocultos[coluna]?.has(valorDaColuna(i, coluna).chave)),
@@ -249,6 +243,18 @@ export default function DetalheOrcamento() {
           </span>
         )}
         <div className="ml-auto"><BarraProgresso percentual={totais.percentual} /></div>
+        <button
+          className="botao-perigo"
+          onClick={async () => {
+            try {
+              if (await excluirOrcamento(orc, itens.length)) router.push("/orcamentos");
+            } catch (e) {
+              setErro((e as Error).message);
+            }
+          }}
+        >
+          Excluir orçamento
+        </button>
       </div>
 
       {erro && <p className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700">{erro} <button className="ml-2 underline" onClick={() => setErro("")}>fechar</button></p>}
@@ -484,7 +490,6 @@ export default function DetalheOrcamento() {
 
       <div className="flex justify-between text-sm">
         <span className="text-slate-400">Situações: {SITUACOES.map((s) => <EtiquetaSituacao key={s} situacao={s} />)}</span>
-        <button className="text-red-600 hover:underline" onClick={excluirOrcamento}>Excluir orçamento</button>
       </div>
     </div>
   );

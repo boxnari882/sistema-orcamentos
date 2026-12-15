@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { BarraProgresso } from "@/components/Situacao";
+import { excluirOrcamento } from "@/lib/excluirOrcamento";
 import { brl, mostrarPlaca, normalizarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
 import type { ResumoOrcamento } from "@/lib/tipos";
@@ -102,14 +103,15 @@ export default function ListaOrcamentos() {
               <th className="px-3 py-2 text-center">Aguardar</th>
               <th className="px-3 py-2 text-center">Pedido</th>
               <th className="px-3 py-2 text-right">Total líquido</th>
+              <th className="w-10 px-2 py-2"><span className="sr-only">Excluir</span></th>
             </tr>
           </thead>
           <tbody>
             {lista === null && (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Carregando...</td></tr>
+              <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">Carregando...</td></tr>
             )}
             {lista !== null && filtrada.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Nenhum orçamento encontrado.</td></tr>
+              <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">Nenhum orçamento encontrado.</td></tr>
             )}
             {filtrada.map((o) => (
               <tr key={o.id} className="border-b last:border-0 hover:bg-slate-50">
@@ -128,6 +130,24 @@ export default function ListaOrcamentos() {
                 <td className="px-3 py-2 text-center tabular-nums">{o.itens_aguardar || ""}</td>
                 <td className="px-3 py-2 text-center tabular-nums">{o.itens_pedido || ""}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{brl(o.total_liquido)}</td>
+                <td className="px-2 py-2 text-center">
+                  <button
+                    type="button"
+                    title={`Excluir o orçamento ${o.numero}`}
+                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    onClick={async () => {
+                      try {
+                        if (await excluirOrcamento(o, Number(o.total_itens))) setLista((l) => (l ?? []).filter((x) => x.id !== o.id));
+                      } catch (e) {
+                        setErro((e as Error).message);
+                      }
+                    }}
+                  >
+                    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M3.5 5.5h13M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.5 5.5l.8 10.6a1 1 0 0 0 1 .9h5.4a1 1 0 0 0 1-.9l.8-10.6M8.5 9v5M11.5 9v5" />
+                    </svg>
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
