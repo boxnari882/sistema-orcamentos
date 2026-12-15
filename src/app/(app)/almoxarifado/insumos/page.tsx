@@ -8,7 +8,10 @@ import { lerValor } from "@/lib/cilia";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_RETIRADA, type Insumo, type RetiradaInsumos } from "@/lib/tipos";
 
-type ItemCarrinho = { insumo: Insumo; quantidade: number };
+/** texto = o que está digitado (aceita 0,5 / 0,50 / 1,25); quantidade = o número lido. */
+type ItemCarrinho = { insumo: Insumo; quantidade: number; texto: string };
+
+const mostrarQtd = (q: number) => q.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 type Aviso = { tipo: "ok" | "erro" | "alerta"; texto: string } | null;
 
 export default function Insumos() {
@@ -52,8 +55,8 @@ export default function Insumos() {
   function adicionar(insumo: Insumo, qtd = 1) {
     setCarrinho((c) => {
       const existe = c.find((x) => x.insumo.codigo === insumo.codigo);
-      if (existe) return c.map((x) => (x.insumo.codigo === insumo.codigo ? { ...x, quantidade: x.quantidade + qtd } : x));
-      return [...c, { insumo, quantidade: qtd }];
+      if (existe) return c.map((x) => (x.insumo.codigo === insumo.codigo ? { ...x, quantidade: x.quantidade + qtd, texto: mostrarQtd(x.quantidade + qtd) } : x));
+      return [...c, { insumo, quantidade: qtd, texto: mostrarQtd(qtd) }];
     });
     const saldo = insumo.saldo;
     const noCarrinho = (carrinho.find((x) => x.insumo.codigo === insumo.codigo)?.quantidade ?? 0) + qtd;
@@ -101,7 +104,7 @@ export default function Insumos() {
     if (!responsavel.trim()) return setAviso({ tipo: "alerta", texto: "Informe quem está retirando." });
     const itens = carrinho.filter((c) => c.quantidade > 0);
     if (!itens.length) return;
-    const resumo = itens.map((c) => `${c.quantidade} x ${c.insumo.nome}`).join("\n");
+    const resumo = itens.map((c) => `${mostrarQtd(c.quantidade)} x ${c.insumo.nome}`).join("\n");
     if (!confirm(`Transferir de "${deposito}" para a Oficina no Tiny (${NOME_EMPRESA[empresaId]})?\n\n${resumo}\n\nRetirado por: ${responsavel}`)) return;
 
     setOcupado("Registrando a retirada...");
@@ -238,11 +241,13 @@ export default function Insumos() {
                 <input
                   className="campo w-20 text-right"
                   inputMode="decimal"
-                  value={String(c.quantidade).replace(".", ",")}
+                  value={c.texto}
                   onChange={(e) => {
-                    const q = lerValor(e.target.value) ?? 0;
-                    setCarrinho((l) => l.map((x) => (x.insumo.codigo === c.insumo.codigo ? { ...x, quantidade: q } : x)));
+                    const texto = e.target.value.replace(/[^0-9.,]/g, "");
+                    const q = lerValor(texto.replace(/[.,]$/, "")) ?? 0;
+                    setCarrinho((l) => l.map((x) => (x.insumo.codigo === c.insumo.codigo ? { ...x, texto, quantidade: q } : x)));
                   }}
+                  onBlur={() => setCarrinho((l) => l.map((x) => (x.insumo.codigo === c.insumo.codigo ? { ...x, texto: mostrarQtd(x.quantidade) } : x)))}
                 />
                 <button className="text-red-600" title="Remover" onClick={() => setCarrinho((l) => l.filter((x) => x.insumo.codigo !== c.insumo.codigo))}>×</button>
               </div>

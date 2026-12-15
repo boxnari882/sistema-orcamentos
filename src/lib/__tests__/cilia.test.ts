@@ -22,6 +22,8 @@ describe("lerValor", () => {
   });
   it("aceita números e traço", () => {
     expect(lerValor(960)).toBe(960);
+    expect(lerValor("0,50")).toBe(0.5);
+    expect(lerValor("0,5")).toBe(0.5);
     expect(lerValor("-")).toBeNull();
     expect(lerValor("")).toBeNull();
     expect(lerValor("abc")).toBeNull();

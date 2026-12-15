@@ -152,7 +152,7 @@ export default function Relatorio() {
                   <td className="px-3 py-1">{NOME_EMPRESA[r.empresa_id]}</td>
                   <td className="px-3 py-1">{new Date(r.criada_em).toLocaleString("pt-BR")}</td>
                   <td className="px-3 py-1">{r.responsavel}{r.observacao && <div className="text-xs text-slate-500">{r.observacao}</div>}</td>
-                  <td className="px-3 py-1 text-xs">{r.itens_retirada_insumos.map((i) => `${Number(i.quantidade)} x ${i.nome}`).join("; ")}</td>
+                  <td className="px-3 py-1 text-xs">{r.itens_retirada_insumos.map((i) => `${Number(i.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} x ${i.nome}`).join("; ")}</td>
                   <td className="px-3 py-1">{ROTULO_RETIRADA[r.situacao]}</td>
                 </tr>
               ))}

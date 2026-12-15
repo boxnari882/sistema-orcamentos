@@ -108,7 +108,7 @@ export default function DetalheRetirada() {
                 </td>
                 <td className="py-1 font-mono text-xs">{i.codigo}</td>
                 <td className="py-1">{i.nome}</td>
-                <td className="py-1 text-right tabular-nums">{Number(i.quantidade)}</td>
+                <td className="py-1 text-right tabular-nums">{Number(i.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}</td>
               </tr>
             ))}
           </tbody>
@@ -133,7 +133,7 @@ export default function DetalheRetirada() {
                   <td className="px-3 py-1 font-mono text-xs">{m.codigo}</td>
                   <td className="px-3 py-1">{m.tipo === "S" ? "Saída" : "Entrada"}{m.estorno && " (estorno)"}</td>
                   <td className="px-3 py-1">{m.deposito}</td>
-                  <td className="px-3 py-1 text-right tabular-nums">{Number(m.quantidade)}</td>
+                  <td className="px-3 py-1 text-right tabular-nums">{Number(m.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}</td>
                   <td className="px-3 py-1 text-right tabular-nums">{m.saldo ?? "-"}</td>
                 </tr>
               ))}
