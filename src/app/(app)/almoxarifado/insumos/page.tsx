@@ -144,6 +144,12 @@ export default function Insumos() {
     } catch (err) {
       setAviso({ tipo: "erro", texto: `${(err as Error).message} A retirada ficou registrada; abra-a para tentar de novo.` });
     }
+    // A página fica guardada ao navegar: limpa o estado antes de sair, para não voltar travada.
+    setOcupado("");
+    setCarrinho([]);
+    setObservacao("");
+    setAviso(null);
+    carregar();
     router.push(`/almoxarifado/insumos/${ret.id}`);
   }
 

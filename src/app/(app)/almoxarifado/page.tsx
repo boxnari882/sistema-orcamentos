@@ -50,11 +50,20 @@ export default function Almoxarifado() {
   }
 
   async function confirmar() {
-    if (consulta?.existente) return router.push(`/almoxarifado/${consulta.existente.id}`);
+    if (consulta?.existente) {
+      const destino = `/almoxarifado/${consulta.existente.id}`;
+      setConsulta(null);
+      setNumero("");
+      return router.push(destino);
+    }
     setErro("");
     setOcupado("Carregando os itens do P.V no sistema...");
     try {
       const r = await api<{ id: string }>("/api/tiny/separacao", { empresaId: Number(empresaId), numero });
+      // A página fica guardada ao navegar: limpa o estado antes de sair, para não voltar travada.
+      setOcupado("");
+      setConsulta(null);
+      setNumero("");
       router.push(`/almoxarifado/${r.id}`);
     } catch (e) {
       setErro((e as Error).message);

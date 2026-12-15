@@ -85,6 +85,13 @@ export default function NovoOrcamento() {
         throw ei;
       }
 
+      // A página fica guardada ao navegar: limpa o formulário antes de sair.
+      setSalvando(false);
+      setTexto("");
+      setNumero("");
+      setPlaca("");
+      setSeguradora("");
+      setVeiculo(VEICULO_VAZIO);
       router.push(`/orcamentos/${o.id}`);
     } catch (e) {
       setErro(e instanceof Error ? e.message : String((e as { message?: string }).message ?? e));
