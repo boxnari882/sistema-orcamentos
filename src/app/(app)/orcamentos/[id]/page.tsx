@@ -24,11 +24,11 @@ type CampoTexto = "codigo" | "titulo" | "fornecimento" | "sku" | "pv";
 type CampoNumero = "qtd" | "preco_original" | "preco_liquido";
 type Coluna = CampoTexto | CampoNumero | "situacao";
 
-const COLUNAS: { coluna: Coluna; titulo: string; classe: string; direita?: boolean }[] = [
+const COLUNAS: { coluna: Coluna; titulo: string; classe: string; direita?: boolean; filtro?: boolean }[] = [
   { coluna: "qtd", titulo: "Qtd", classe: "min-w-16" },
   { coluna: "codigo", titulo: "Código", classe: "min-w-44" },
   { coluna: "titulo", titulo: "Título", classe: "min-w-80" },
-  { coluna: "fornecimento", titulo: "Fornecimento", classe: "min-w-36" },
+  { coluna: "fornecimento", titulo: "Fornecimento", classe: "min-w-36", filtro: true },
   { coluna: "preco_original", titulo: "Preço original", classe: "min-w-32 text-right", direita: true },
   { coluna: "preco_liquido", titulo: "Preço líquido", classe: "min-w-32 text-right", direita: true },
   { coluna: "sku", titulo: "SKU", classe: "min-w-24" },
@@ -327,9 +327,9 @@ export default function DetalheOrcamento() {
                   onChange={(e) => setSelecionados(e.target.checked ? new Set(visiveis.map((i) => i.id)) : new Set())}
                 />
               </th>
-              {COLUNAS.map(({ coluna, titulo, classe, direita }) => (
+              {COLUNAS.map(({ coluna, titulo, classe, direita, filtro: temFiltro }) => (
                 <th key={coluna} className={`px-1 py-2 ${classe}`}>
-                  <FiltroColuna
+                  {!temFiltro ? titulo : <FiltroColuna
                     titulo={titulo}
                     valores={valoresDaColuna(coluna)}
                     ocultos={ocultos[coluna] ?? new Set()}
@@ -337,7 +337,7 @@ export default function DetalheOrcamento() {
                     aplicar={(novos) => setOcultos((o) => ({ ...o, [coluna]: novos }))}
                     ordenar={(ordem) => setOrdenacao({ coluna, ordem })}
                     alinharDireita={direita}
-                  />
+                  />}
                 </th>
               ))}
               {mostrarCotacoes && fornecedores.map((f) => <th key={f.id} className="px-1 py-2 min-w-24 text-right">{f.nome}</th>)}
