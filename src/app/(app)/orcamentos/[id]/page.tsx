@@ -361,7 +361,25 @@ export default function DetalheOrcamento() {
                     />
                   </td>
                   <td className="px-1"><CampoNumerico item={i} campo="qtd" salvar={alterarItens} /></td>
-                  <td className="px-1"><CampoLivre item={i} campo="codigo" salvar={alterarItens} mono /></td>
+                  <td className="px-1">
+                    <div className="flex items-center gap-1">
+                      <CampoLivre item={i} campo="codigo" salvar={alterarItens} mono />
+                      {i.codigo?.trim() && (
+                        <a
+                          href={`https://www.google.com/search?q=${encodeURIComponent(i.codigo.trim())}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Pesquisar código no Google"
+                          className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                        >
+                          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                            <circle cx="8.5" cy="8.5" r="5.5" />
+                            <path d="M13 13l4.5 4.5" strokeLinecap="round" />
+                          </svg>
+                        </a>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-1"><CampoLivre item={i} campo="titulo" salvar={alterarItens} multilinha /></td>
                   <td className="px-1"><CampoLivre item={i} campo="fornecimento" salvar={alterarItens} /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_original" salvar={alterarItens} moeda /></td>
