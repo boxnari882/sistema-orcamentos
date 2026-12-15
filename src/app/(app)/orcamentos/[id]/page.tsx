@@ -32,6 +32,7 @@ export default function DetalheOrcamento() {
   const [cotacoes, setCotacoes] = useState<Cotacao[]>([]);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [filtro, setFiltro] = useState<Situacao | "">("");
+  const [filtroFornecimento, setFiltroFornecimento] = useState("");
   const [erro, setErro] = useState("");
   const [mostrarCotacoes, setMostrarCotacoes] = useState(true);
   const [textoNovos, setTextoNovos] = useState("");
@@ -146,11 +147,22 @@ export default function DetalheOrcamento() {
     router.push("/orcamentos");
   }
 
+  const opcoesFornecimento = useMemo(() => {
+    const mapa = new Map<string, string>();
+    itens.forEach((i) => {
+      const chave = chaveFornecimento(i.fornecimento);
+      if (!mapa.has(chave)) mapa.set(chave, (i.fornecimento ?? "").trim() || "(vazio)");
+    });
+    return [...mapa.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+  }, [itens]);
+  const fornecimentoAtivo = opcoesFornecimento.some(([c]) => c === filtroFornecimento) ? filtroFornecimento : "";
+  const itensDoFornecimento = fornecimentoAtivo ? itens.filter((i) => chaveFornecimento(i.fornecimento) === fornecimentoAtivo) : itens;
+
   const contagem = useMemo(() => {
     const c = Object.fromEntries(SITUACOES.map((s) => [s, 0])) as Record<Situacao, number>;
-    itens.forEach((i) => c[i.situacao]++);
+    itensDoFornecimento.forEach((i) => c[i.situacao]++);
     return c;
-  }, [itens]);
+  }, [itensDoFornecimento]);
 
   const totais = useMemo(() => {
     const original = itens.reduce((s, i) => s + Number(i.qtd) * Number(i.preco_original), 0);
@@ -159,7 +171,7 @@ export default function DetalheOrcamento() {
     return { original, liquido, percentual: itens.length ? Math.round((100 * concluidos) / itens.length) : 0 };
   }, [itens]);
 
-  const visiveis = filtro ? itens.filter((i) => i.situacao === filtro) : itens;
+  const visiveis = filtro ? itensDoFornecimento.filter((i) => i.situacao === filtro) : itensDoFornecimento;
   const todosMarcados = visiveis.length > 0 && visiveis.every((i) => selecionados.has(i.id));
 
   function precoCotacao(itemId: string, fornecedorId: string) {
@@ -219,13 +231,22 @@ export default function DetalheOrcamento() {
 
       <div className="flex flex-wrap items-center gap-2">
         <button className={`rounded border px-2 py-1 text-xs ${filtro === "" ? "border-slate-800 bg-slate-800 text-white" : "bg-white"}`} onClick={() => setFiltro("")}>
-          Todos ({itens.length})
+          Todos ({itensDoFornecimento.length})
         </button>
         {SITUACOES.map((s) => (
           <button key={s} className={`rounded border px-2 py-1 text-xs font-medium ${COR_SITUACAO[s]} ${filtro === s ? "ring-2 ring-slate-800" : ""}`} onClick={() => setFiltro(filtro === s ? "" : s)}>
             {s} ({contagem[s]})
           </button>
         ))}
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          Fornecimento:
+          <select className="campo w-auto py-1 text-xs" value={fornecimentoAtivo} onChange={(e) => setFiltroFornecimento(e.target.value)}>
+            <option value="">Todos</option>
+            {opcoesFornecimento.map(([chave, nome]) => (
+              <option key={chave} value={chave}>{nome}</option>
+            ))}
+          </select>
+        </label>
         <label className="ml-auto flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={mostrarCotacoes} onChange={(e) => setMostrarCotacoes(e.target.checked)} /> Comparativo de fornecedores
         </label>
@@ -438,4 +459,8 @@ function CampoNumerico({ item, campo, salvar, moeda }: { item: Item; campo: Camp
       }}
     />
   );
+}
+
+function chaveFornecimento(valor: string | null | undefined) {
+  return (valor ?? "").trim().toLocaleLowerCase("pt-BR");
 }
