@@ -15,10 +15,19 @@ export default function Login() {
     e.preventDefault();
     setErro("");
     setEntrando(true);
-    const { error } = await supabase().auth.signInWithPassword({ email, password: senha });
+    let error: { message: string } | null = null;
+    try {
+      ({ error } = await supabase().auth.signInWithPassword({ email: email.trim(), password: senha }));
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : String(e) };
+    }
     setEntrando(false);
     if (error) {
-      setErro("E-mail ou senha incorretos.");
+      const m = error.message.toLowerCase();
+      if (m.includes("invalid login credentials")) setErro("E-mail ou senha incorretos.");
+      else if (m.includes("email not confirmed")) setErro("Usuário não confirmado. No Supabase, confirme o usuário em Authentication → Users.");
+      else if (m.includes("invalid api key") || m.includes("fetch")) setErro(`Falha ao falar com o Supabase. Confira as chaves na Vercel. (${error.message})`);
+      else setErro(error.message);
       return;
     }
     router.replace("/orcamentos");
