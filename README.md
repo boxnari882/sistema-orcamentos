@@ -19,7 +19,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 ### 1. Banco de dados no Supabase
 
 1. Em [supabase.com](https://supabase.com), crie um projeto (região São Paulo).
-2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql` (cada arquivo uma única vez, em ordem).
+2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql` e `0003_insumos.sql` (cada arquivo uma única vez, em ordem).
 3. Em **Authentication → Sign In / Providers → Email**, desligue **Allow new users to sign up**. Assim só quem você cadastrar entra.
 4. Em **Authentication → Users → Add user → Create new user**, crie o seu usuário (marque *Auto Confirm User*). O primeiro usuário vira administrador automaticamente. Os próximos você cria pela tela **Usuários** do sistema.
 5. Em **Project Settings → API Keys**, copie a *Project URL*, a *publishable key* e a *secret key*.
@@ -56,3 +56,10 @@ O formato antigo de 6 colunas (sem DESCONTO) também é aceito.
 - Ao finalizar, cada item bipado tem uma **saída** no depósito de origem e uma **entrada** no depósito de destino, com o P.V na observação. Os nomes dos depósitos ficam na tabela `empresas` (padrão: `almoxarifado` → `Oficina`) e precisam ser iguais aos do Tiny.
 - Cada lançamento é gravado em `movimentos_estoque`. Repetir a finalização nunca lança duas vezes. O estorno faz o movimento contrário.
 - Os itens de orçamento com o mesmo P.V (e mesma empresa) passam para SEPARADO.
+
+## Separação de insumos
+
+- Em **Almoxarifado → Separação de insumos**, o SKU bipado é buscado no Tiny (nome, foto e saldo no depósito `Uso e Consumo`) e entra no catálogo de insumos da empresa.
+- O catálogo mostra só os insumos com saldo no depósito de insumos (marque "sem saldo" para ver todos). O botão **Atualizar saldos** consulta o Tiny de novo.
+- Ao retirar, cada item tem saída em `Uso e Consumo` e entrada em `Oficina`, com o número da retirada e quem retirou na observação. Há comprovante e estorno.
+- O nome do depósito de insumos fica em `empresas.deposito_insumos`.

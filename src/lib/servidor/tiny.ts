@@ -172,19 +172,32 @@ export async function idDoProduto(empresaId: number, codigo: string): Promise<st
   return String(exato.id);
 }
 
-/** Primeira imagem do cadastro do produto (anexos ou imagens externas). */
-export async function imagemDoProduto(empresaId: number, idProduto: string): Promise<string> {
+/** Nome, unidade e primeira imagem do cadastro do produto (anexos ou imagens externas). */
+export async function obterProduto(empresaId: number, idProduto: string) {
   const r = await tiny(empresaId, "produto.obter.php", { id: idProduto });
-  const p = r.produto as ProdutoTiny;
+  const p = r.produto as ProdutoTiny & { unidade?: string };
+  let imagem = "";
   for (const a of p.anexos ?? []) {
     const url = typeof a === "string" ? a : a.anexo;
-    if (url) return url;
+    if (url) {
+      imagem = url;
+      break;
+    }
   }
-  for (const i of p.imagens_externas ?? []) {
-    const url = "imagem_externa" in i ? i.imagem_externa?.url : (i as { url?: string }).url;
-    if (url) return url;
+  if (!imagem) {
+    for (const i of p.imagens_externas ?? []) {
+      const url = "imagem_externa" in i ? i.imagem_externa?.url : (i as { url?: string }).url;
+      if (url) {
+        imagem = url;
+        break;
+      }
+    }
   }
-  return "";
+  return { id: String(p.id), codigo: p.codigo ?? "", nome: p.nome ?? "", unidade: p.unidade ?? "", imagem };
+}
+
+export async function imagemDoProduto(empresaId: number, idProduto: string): Promise<string> {
+  return (await obterProduto(empresaId, idProduto)).imagem;
 }
 
 export type SaldoDeposito = { nome: string; saldo: number; desconsiderar: boolean };
@@ -217,4 +230,10 @@ export async function lancarEstoque(
   const registros = (r.registros as { registro: { id?: string | number; saldoEstoque?: string | number } }[] | { registro: { id?: string | number; saldoEstoque?: string | number } }) ?? [];
   const reg = Array.isArray(registros) ? registros[0]?.registro : registros.registro;
   return { tinyId: String(reg?.id ?? ""), saldo: reg?.saldoEstoque !== undefined ? Number(reg.saldoEstoque) : null };
+}
+
+/** Saldo de um depósito pelo nome (sem diferenciar maiúsculas). null se o produto não tem esse depósito. */
+export function saldoNoDeposito(est: { depositos: SaldoDeposito[] }, deposito: string): number | null {
+  const d = est.depositos.find((x) => x.nome.trim().toLowerCase() === deposito.trim().toLowerCase());
+  return d ? d.saldo : null;
 }

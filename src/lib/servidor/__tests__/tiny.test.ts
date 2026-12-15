@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { tiny, lancarEstoque, imagemDoProduto, localizarSeparacao, ErroTiny } = await import("../tiny");
+const { tiny, lancarEstoque, imagemDoProduto, localizarSeparacao, ErroTiny, estoqueDoProduto, saldoNoDeposito } = await import("../tiny");
 
 type Chamada = { metodo: string; params: URLSearchParams };
 let chamadas: Chamada[] = [];
@@ -86,5 +86,17 @@ describe("localizarSeparacao", () => {
     const s = await localizarSeparacao(1, { id: "88", numero: "3521", data_pedido: "10/12/2026" });
     expect(s?.id).toBe("10");
     expect(chamadas[0].params.get("dataInicial")).toBe("03/12/2026");
+  });
+});
+
+describe("saldo por depósito", () => {
+  it("lê o saldo de Uso e Consumo sem diferenciar maiúsculas", async () => {
+    responder(() => ({
+      status: "OK",
+      produto: { saldo: "12", depositos: [{ deposito: { nome: "almoxarifado", saldo: "10" } }, { deposito: { nome: "USO E CONSUMO", saldo: "2.5" } }] },
+    }));
+    const est = await estoqueDoProduto(1, "1");
+    expect(saldoNoDeposito(est, "Uso e Consumo")).toBe(2.5);
+    expect(saldoNoDeposito(est, "Oficina")).toBeNull();
   });
 });

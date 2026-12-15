@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { NOME_EMPRESA, ROTULO_SEPARACAO, type Movimento, type Separacao } from "@/lib/tipos";
+import { NOME_EMPRESA, ROTULO_RETIRADA, ROTULO_SEPARACAO, type Movimento, type RetiradaInsumos, type Separacao } from "@/lib/tipos";
 
 const hoje = () => new Date().toISOString().slice(0, 10);
 const diasAtras = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
+type RetComItens = RetiradaInsumos & { itens_retirada_insumos: { codigo: string; nome: string; quantidade: number }[] };
 type SepComItens = Separacao & { itens_separacao: { quantidade: number; qtd_bipada: number }[] };
 
 function baixarCsv(nome: string, linhas: (string | number)[][]) {
@@ -25,7 +26,8 @@ export default function Relatorio() {
   const [ate, setAte] = useState(hoje());
   const [empresa, setEmpresa] = useState("");
   const [busca, setBusca] = useState("");
-  const [aba, setAba] = useState<"separacoes" | "movimentos">("separacoes");
+  const [aba, setAba] = useState<"separacoes" | "insumos" | "movimentos">("separacoes");
+  const [rets, setRets] = useState<RetComItens[]>([]);
   const [seps, setSeps] = useState<SepComItens[]>([]);
   const [movs, setMovs] = useState<Movimento[]>([]);
 
@@ -35,11 +37,14 @@ export default function Relatorio() {
     const ini = new Date(`${de}T00:00:00`).toISOString();
     let q1 = sb.from("separacoes").select("*, itens_separacao(quantidade, qtd_bipada)").gte("iniciada_em", ini).lte("iniciada_em", fim).order("iniciada_em", { ascending: false });
     let q2 = sb.from("movimentos_estoque").select("*").gte("em", ini).lte("em", fim).order("em", { ascending: false });
+    let q3 = sb.from("retiradas_insumos").select("*, itens_retirada_insumos(codigo, nome, quantidade)").gte("criada_em", ini).lte("criada_em", fim).order("criada_em", { ascending: false });
     if (empresa) {
       q1 = q1.eq("empresa_id", Number(empresa));
       q2 = q2.eq("empresa_id", Number(empresa));
+      q3 = q3.eq("empresa_id", Number(empresa));
     }
-    const [a, b] = await Promise.all([q1, q2]);
+    const [a, b, c] = await Promise.all([q1, q2, q3]);
+    setRets((c.data ?? []) as RetComItens[]);
     setSeps((a.data ?? []) as SepComItens[]);
     setMovs((b.data ?? []) as Movimento[]);
   }, [de, ate, empresa]);
@@ -57,6 +62,7 @@ export default function Relatorio() {
   const t = busca.trim().toUpperCase();
   const sepsF = seps.filter((s) => !t || s.numero_pv.includes(t) || s.cliente.toUpperCase().includes(t) || s.responsavel.toUpperCase().includes(t));
   const movsF = movs.filter((m) => !t || m.numero_pv.includes(t) || m.codigo.toUpperCase().includes(t));
+  const retsF = rets.filter((r) => !t || r.responsavel.toUpperCase().includes(t) || String(r.numero) === t || r.itens_retirada_insumos.some((i) => i.codigo.toUpperCase().includes(t) || i.nome.toUpperCase().includes(t)));
 
   function exportar() {
     if (aba === "separacoes") {
@@ -69,6 +75,13 @@ export default function Relatorio() {
           s.itens_separacao.reduce((x, i) => x + Number(i.quantidade), 0),
           s.itens_separacao.reduce((x, i) => x + Math.min(Number(i.qtd_bipada), Number(i.quantidade)), 0),
         ]),
+      ]);
+    } else if (aba === "insumos") {
+      baixarCsv(`insumos_${de}_${ate}.csv`, [
+        ["Nº", "Empresa", "Data", "Retirado por", "Observação", "Situação", "SKU", "Insumo", "Quantidade"],
+        ...retsF.flatMap((r) =>
+          r.itens_retirada_insumos.map((i) => [r.numero, NOME_EMPRESA[r.empresa_id], new Date(r.criada_em).toLocaleString("pt-BR"), r.responsavel, r.observacao, ROTULO_RETIRADA[r.situacao], i.codigo, i.nome, String(i.quantidade).replace(".", ",")]),
+        ),
       ]);
     } else {
       baixarCsv(`movimentos_${de}_${ate}.csv`, [
@@ -99,6 +112,7 @@ export default function Relatorio() {
       </div>
       <div className="flex gap-2 print:hidden">
         <button className={aba === "separacoes" ? "botao" : "botao-secundario"} onClick={() => setAba("separacoes")}>Separações ({sepsF.length})</button>
+        <button className={aba === "insumos" ? "botao" : "botao-secundario"} onClick={() => setAba("insumos")}>Retiradas de insumos ({retsF.length})</button>
         <button className={aba === "movimentos" ? "botao" : "botao-secundario"} onClick={() => setAba("movimentos")}>Transferências de estoque ({movsF.length})</button>
       </div>
 
@@ -126,6 +140,25 @@ export default function Relatorio() {
               {sepsF.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Nenhuma separação no período.</td></tr>}
             </tbody>
           </table>
+        ) : aba === "insumos" ? (
+          <table className="w-full text-sm">
+            <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
+              <tr><th className="px-3 py-2">Nº</th><th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Data</th><th className="px-3 py-2">Retirado por</th><th className="px-3 py-2">Insumos</th><th className="px-3 py-2">Situação</th></tr>
+            </thead>
+            <tbody>
+              {retsF.map((r) => (
+                <tr key={r.id} className="border-b align-top last:border-0">
+                  <td className="px-3 py-1"><Link className="text-blue-700 hover:underline" href={`/almoxarifado/insumos/${r.id}`}>{r.numero}</Link></td>
+                  <td className="px-3 py-1">{NOME_EMPRESA[r.empresa_id]}</td>
+                  <td className="px-3 py-1">{new Date(r.criada_em).toLocaleString("pt-BR")}</td>
+                  <td className="px-3 py-1">{r.responsavel}{r.observacao && <div className="text-xs text-slate-500">{r.observacao}</div>}</td>
+                  <td className="px-3 py-1 text-xs">{r.itens_retirada_insumos.map((i) => `${Number(i.quantidade)} x ${i.nome}`).join("; ")}</td>
+                  <td className="px-3 py-1">{ROTULO_RETIRADA[r.situacao]}</td>
+                </tr>
+              ))}
+              {retsF.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-500">Nenhuma retirada no período.</td></tr>}
+            </tbody>
+          </table>
         ) : (
           <table className="w-full text-sm">
             <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
@@ -136,7 +169,7 @@ export default function Relatorio() {
                 <tr key={m.id} className="border-b last:border-0">
                   <td className="px-3 py-1">{new Date(m.em).toLocaleString("pt-BR")}</td>
                   <td className="px-3 py-1">{NOME_EMPRESA[m.empresa_id]}</td>
-                  <td className="px-3 py-1">{m.numero_pv}</td>
+                  <td className="px-3 py-1">{m.numero_pv || "Insumo"}</td>
                   <td className="px-3 py-1 font-mono text-xs">{m.codigo}</td>
                   <td className="px-3 py-1">{m.tipo === "S" ? "Saída" : "Entrada"}{m.estorno && " (estorno)"}</td>
                   <td className="px-3 py-1">{m.deposito}</td>

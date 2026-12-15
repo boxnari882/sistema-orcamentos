@@ -132,3 +132,44 @@ export const ROTULO_SEPARACAO: Record<Separacao["situacao"], string> = {
   finalizada: "Finalizada",
   estornada: "Estornada",
 };
+
+export type Insumo = {
+  empresa_id: number;
+  codigo: string;
+  id_produto: string;
+  nome: string;
+  unidade: string;
+  imagem_url: string;
+  saldo: number | null;
+  saldo_em: string | null;
+  ativo: boolean;
+};
+
+export type RetiradaInsumos = {
+  id: string;
+  numero: number;
+  empresa_id: number;
+  responsavel: string;
+  observacao: string;
+  situacao: "aberta" | "finalizada" | "estornada";
+  ciclo: number;
+  criada_em: string;
+  finalizada_em: string | null;
+};
+
+export type ItemRetirada = {
+  id: string;
+  retirada_id: string;
+  ordem: number;
+  codigo: string;
+  id_produto: string;
+  nome: string;
+  imagem_url: string;
+  quantidade: number;
+};
+
+export const ROTULO_RETIRADA: Record<RetiradaInsumos["situacao"], string> = {
+  aberta: "Aberta (não transferida)",
+  finalizada: "Finalizada",
+  estornada: "Estornada",
+};

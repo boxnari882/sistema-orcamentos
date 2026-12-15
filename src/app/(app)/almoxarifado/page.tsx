@@ -65,6 +65,7 @@ export default function Almoxarifado() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-semibold">Almoxarifado</h1>
+        <Link href="/almoxarifado/insumos" className="botao">Separação de insumos</Link>
         <Link href="/almoxarifado/estoque" className="botao-secundario">Consultar estoque</Link>
         <Link href="/almoxarifado/relatorio" className="botao-secundario">Relatórios</Link>
       </div>
