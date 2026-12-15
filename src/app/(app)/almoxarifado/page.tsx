@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bloqueio, Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
+import { mostrarPlaca, normalizarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_SEPARACAO, type Separacao } from "@/lib/tipos";
 
@@ -18,6 +19,8 @@ type Consulta = {
   existente: { id: string; situacao: string } | null;
 };
 
+type PvDaPlaca = { pv: string; empresaId: number; orcamento: string; modelo: string; itens: number };
+
 export default function Almoxarifado() {
   const router = useRouter();
   const [empresaId, setEmpresaId] = useState("");
@@ -26,6 +29,52 @@ export default function Almoxarifado() {
   const [ocupado, setOcupado] = useState("");
   const [erro, setErro] = useState("");
   const [recentes, setRecentes] = useState<Separacao[]>([]);
+  const [placa, setPlaca] = useState("");
+  const [pvsDaPlaca, setPvsDaPlaca] = useState<PvDaPlaca[] | null>(null);
+
+  /** Procura os P.Vs informados nos orçamentos do veículo (placa com ou sem "-"). */
+  async function buscarPorPlaca(e: React.FormEvent) {
+    e.preventDefault();
+    setErro("");
+    const p = normalizarPlaca(placa);
+    if (p.length < 7) return setErro("Digite a placa completa (ex.: ABC-1D23 ou ABC1D23).");
+    const sb = supabase();
+    const { data: v } = await sb.from("veiculos").select("id, modelo").eq("placa", p).maybeSingle();
+    if (!v) {
+      setPvsDaPlaca([]);
+      return;
+    }
+    const { data: orcs } = await sb.from("orcamentos").select("id, numero, empresa_id").eq("veiculo_id", v.id);
+    const ids = (orcs ?? []).map((o) => o.id);
+    const { data: itens } = ids.length
+      ? await sb.from("itens_orcamento").select("orcamento_id, pv").in("orcamento_id", ids).neq("pv", "")
+      : { data: [] as { orcamento_id: string; pv: string }[] };
+    const mapa = new Map<string, PvDaPlaca>();
+    for (const i of itens ?? []) {
+      const o = (orcs ?? []).find((x) => x.id === i.orcamento_id)!;
+      for (const pv of String(i.pv).split(/[\s,;/]+/).filter(Boolean)) {
+        const chave = `${o.empresa_id}-${pv}`;
+        const atual = mapa.get(chave) ?? { pv, empresaId: o.empresa_id, orcamento: o.numero, modelo: v.modelo, itens: 0 };
+        atual.itens++;
+        mapa.set(chave, atual);
+      }
+    }
+    setPvsDaPlaca([...mapa.values()].sort((a, b) => b.pv.localeCompare(a.pv, "pt-BR", { numeric: true })));
+  }
+
+  async function escolherPv(item: PvDaPlaca) {
+    setEmpresaId(String(item.empresaId));
+    setNumero(item.pv);
+    setConsulta(null);
+    setErro("");
+    setOcupado("Consultando o Tiny...");
+    try {
+      setConsulta(await api<Consulta>("/api/tiny/pv", { empresaId: item.empresaId, numero: item.pv }));
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+    setOcupado("");
+  }
 
   useEffect(() => {
     supabase()
@@ -104,6 +153,38 @@ export default function Almoxarifado() {
           <input className="campo w-40" inputMode="numeric" value={numero} onChange={(e) => { setNumero(e.target.value); setConsulta(null); }} />
         </div>
         <button className="botao" disabled={!empresaId || !numero.trim() || Boolean(ocupado)}>Buscar P.V</button>
+      </form>
+
+      <form onSubmit={buscarPorPlaca} className="cartao space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="rotulo">Buscar P.V pela placa</label>
+            <input className="campo w-40 font-mono uppercase" placeholder="ABC-1D23" value={placa} onChange={(e) => { setPlaca(e.target.value); setPvsDaPlaca(null); }} />
+          </div>
+          <button className="botao-secundario" disabled={normalizarPlaca(placa).length < 7}>Buscar pela placa</button>
+        </div>
+        {pvsDaPlaca && pvsDaPlaca.length === 0 && (
+          <p className="text-sm text-slate-500">Nenhum P.V encontrado para a placa {mostrarPlaca(placa)}. Os P.Vs vêm da coluna P.V dos orçamentos do veículo.</p>
+        )}
+        {pvsDaPlaca && pvsDaPlaca.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="border-b text-left text-xs uppercase text-slate-500">
+              <tr><th className="py-1">P.V</th><th className="py-1">Empresa</th><th className="py-1">Orçamento</th><th className="py-1">Veículo</th><th className="py-1 text-right">Itens</th><th></th></tr>
+            </thead>
+            <tbody>
+              {pvsDaPlaca.map((p) => (
+                <tr key={`${p.empresaId}-${p.pv}`} className="border-b last:border-0">
+                  <td className="py-1 font-medium">{p.pv}</td>
+                  <td className="py-1">{NOME_EMPRESA[p.empresaId]}</td>
+                  <td className="py-1">{p.orcamento}</td>
+                  <td className="py-1">{mostrarPlaca(placa)} {p.modelo}</td>
+                  <td className="py-1 text-right tabular-nums">{p.itens}</td>
+                  <td className="py-1 text-right"><button type="button" className="botao py-1" disabled={Boolean(ocupado)} onClick={() => escolherPv(p)}>Buscar P.V</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </form>
 
       {ocupado && (ocupado.startsWith("Carregando") ? <Bloqueio texto={ocupado} /> : <Carregando texto={ocupado} />)}
