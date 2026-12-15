@@ -30,7 +30,7 @@ export default function Login() {
       else setErro(error.message);
       return;
     }
-    router.replace("/orcamentos");
+    router.replace("/dashboard");
   }
 
   return (

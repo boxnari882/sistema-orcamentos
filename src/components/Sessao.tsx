@@ -17,9 +17,9 @@ export function useSessao() {
 }
 
 const MENU = [
+  { href: "/dashboard", rotulo: "Dashboard" },
   { href: "/orcamentos", rotulo: "Orçamentos" },
   { href: "/almoxarifado", rotulo: "Almoxarifado" },
-  { href: "/dashboard", rotulo: "Dashboard" },
   { href: "/veiculos", rotulo: "Veículos" },
   { href: "/importar", rotulo: "Importar planilha" },
   { href: "/usuarios", rotulo: "Usuários" },
@@ -59,7 +59,7 @@ export function AreaLogada({ children }: { children: React.ReactNode }) {
     <ContextoSessao.Provider value={{ sessao, perfil }}>
       <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
-          <Link href="/orcamentos" className="font-semibold text-slate-900">Orçamentos e Separação</Link>
+          <Link href="/dashboard" className="font-semibold text-slate-900">Orçamentos e Separação</Link>
           <button className="ml-auto text-sm md:hidden" onClick={() => setMenuAberto((v) => !v)}>Menu</button>
           <nav className={`${menuAberto ? "flex" : "hidden"} absolute left-0 right-0 top-12 z-20 flex-col border-b bg-white p-2 md:static md:flex md:flex-row md:border-0 md:p-0`}>
             {MENU.map((m) => (
