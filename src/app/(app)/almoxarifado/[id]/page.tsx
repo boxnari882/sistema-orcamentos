@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bloqueio, Carregando, Spinner } from "@/components/Carregando";
 import { api } from "@/lib/api";
+import { lerValor } from "@/lib/cilia";
 import { supabase } from "@/lib/supabase";
 import { NOME_EMPRESA, ROTULO_SEPARACAO, type ItemSeparacao, type Movimento, type Separacao } from "@/lib/tipos";
 
@@ -96,9 +97,37 @@ export default function TelaSeparacao() {
     })();
   }, [itens, id]);
 
-  const emSeparacao = sep?.situacao === "em_separacao";
+  // Pode separar enquanto está em separação ou parcial (para regularizar).
+  const emSeparacao = sep?.situacao === "em_separacao" || sep?.situacao === "parcial";
+  const parcial = sep?.situacao === "parcial";
   const completos = itens.filter((i) => Number(i.qtd_bipada) >= Number(i.quantidade)).length;
   const tudoCompleto = itens.length > 0 && completos === itens.length;
+  const algoSeparado = itens.some((i) => Number(i.qtd_bipada) > 0);
+  const divergentes = itens.filter((i) => Number(i.qtd_bipada) < Number(i.quantidade));
+
+  /** Quantidade já transferida no Tiny neste ciclo (não pode diminuir abaixo dela). */
+  function transferido(itemId: string) {
+    if (!sep) return 0;
+    const soma = (estorno: boolean) =>
+      movimentos
+        .filter((m) => m.item_id === itemId && m.ciclo === sep.ciclo && m.tipo === (estorno ? "E" : "S") && m.estorno === estorno && m.deposito === depositos.origem)
+        .reduce((t, m) => t + Number(m.quantidade), 0);
+    return Math.round((soma(false) - soma(true)) * 1000) / 1000;
+  }
+
+  async function definirQuantidade(item: ItemSeparacao, valor: number) {
+    if (!emSeparacao || !sep) return;
+    if (!sep.responsavel) {
+      setAviso({ tipo: "alerta", texto: "Informe o responsável pela retirada antes de separar." });
+      return;
+    }
+    const minimo = transferido(item.id);
+    const nova = Math.round(Math.min(Number(item.quantidade), Math.max(minimo, valor)) * 1000) / 1000;
+    if (valor < minimo) setAviso({ tipo: "alerta", texto: `${item.descricao}: ${minimo} já foram transferidos no Tiny. Para diminuir, estorne a separação.` });
+    if (nova === Number(item.qtd_bipada)) return;
+    await registrar(item, nova, item.codigo, Math.round((nova - Number(item.qtd_bipada)) * 1000) / 1000);
+    if (nova >= Number(item.quantidade)) setAviso({ tipo: "ok", texto: `${item.descricao}: separação confirmada (${nova} de ${Number(item.quantidade)}).` });
+  }
 
   async function registrar(item: ItemSeparacao, novaQtd: number, codigo: string, qtdLeitura: number) {
     const responsavel = sep?.responsavel ?? "";
@@ -130,8 +159,8 @@ export default function TelaSeparacao() {
       setAviso({ tipo: "alerta", texto: `${codigo}: a quantidade já está completa.` });
       return;
     }
-    const nova = Number(item.qtd_bipada) + 1;
-    await registrar(item, nova, codigo, 1);
+    const nova = Math.min(Number(item.quantidade), Number(item.qtd_bipada) + 1);
+    await registrar(item, nova, codigo, Math.round((nova - Number(item.qtd_bipada)) * 1000) / 1000);
     setAviso({ tipo: "ok", texto: `${item.descricao}: ${nova} de ${Number(item.quantidade)}` });
   }
 
@@ -146,11 +175,18 @@ export default function TelaSeparacao() {
     try {
       for (let n = 0; n < 20; n++) {
         setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : "Lançando o estorno no Tiny...");
-        const r = await api<{ pendentes: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
+        const r = await api<{ pendentes: number; parcial?: boolean; divergentes?: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
         await carregar();
         if (r.pendentes <= 0) {
           atualizarSaldos();
-          setAviso({ tipo: "ok", texto: acao === "finalizar" ? "Separação finalizada e estoque transferido." : "Transferências estornadas." });
+          if (r.parcial) {
+            setAviso({
+              tipo: "alerta",
+              texto: `Separação PARCIAL: o que foi separado já foi transferido, mas ${r.divergentes} item(ns) estão com a quantidade diferente do pedido. Verifique e, quando completar, clique em "Regularizar".`,
+            });
+          } else {
+            setAviso({ tipo: "ok", texto: acao === "finalizar" ? "Separação finalizada e estoque transferido." : "Transferências estornadas." });
+          }
           break;
         }
       }
@@ -162,10 +198,17 @@ export default function TelaSeparacao() {
   }
 
   async function finalizar() {
-    const incompletos = itens.length - completos;
-    const msg = incompletos
-      ? `${incompletos} item(ns) não estão completos. Só a quantidade bipada será transferida. Finalizar mesmo assim?`
-      : "Finalizar a separação e transferir o estoque do almoxarifado para a Oficina no Tiny?";
+    let msg = "Finalizar a separação e transferir o estoque do almoxarifado para a Oficina no Tiny?";
+    if (divergentes.length) {
+      const lista = divergentes
+        .slice(0, 12)
+        .map((i) => `• ${i.codigo} ${i.descricao.slice(0, 40)}: separado ${Number(i.qtd_bipada)} de ${Number(i.quantidade)}`)
+        .join("\n");
+      msg =
+        `ATENÇÃO: ${divergentes.length} item(ns) com a quantidade diferente do pedido. Verifique:\n\n${lista}` +
+        (divergentes.length > 12 ? `\n... e mais ${divergentes.length - 12}` : "") +
+        `\n\nSe continuar, só o que foi separado será transferido e a separação ficará como SEPARADA PARCIAL até ser regularizada. Continuar?`;
+    }
     if (confirm(msg)) await executar("finalizar");
   }
 
@@ -184,7 +227,7 @@ export default function TelaSeparacao() {
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/almoxarifado" className="text-sm text-slate-500 hover:underline">← Almoxarifado</Link>
         <h1 className="text-xl font-semibold">P.V {sep.numero_pv} <span className="text-base font-normal text-slate-500">({NOME_EMPRESA[sep.empresa_id]})</span></h1>
-        <span className={`rounded px-2 py-0.5 text-xs font-medium ${emSeparacao ? "bg-amber-100 text-amber-800" : sep.situacao === "finalizada" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>
+        <span className={`rounded px-2 py-0.5 text-xs font-medium ${parcial ? "bg-orange-500 text-white" : emSeparacao ? "bg-amber-100 text-amber-800" : sep.situacao === "finalizada" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>
           {ROTULO_SEPARACAO[sep.situacao]}
         </span>
         <span className="ml-auto text-sm tabular-nums text-slate-600">{completos} de {itens.length} itens completos</span>
@@ -195,6 +238,13 @@ export default function TelaSeparacao() {
         <div><span className="rotulo">Data do pedido</span>{sep.data_pedido || "-"}</div>
         <div className="md:col-span-2"><span className="rotulo">Observação interna</span><span className="whitespace-pre-wrap">{sep.observacao_interna || "Não informada"}</span></div>
       </div>
+
+      {parcial && (
+        <div className="rounded border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          <b>Separação parcial.</b> {divergentes.length} item(ns) ainda com quantidade diferente do pedido (em laranja abaixo). O que já foi separado está transferido.
+          Complete as quantidades e clique em <b>Regularizar</b> para transferir a diferença.
+        </div>
+      )}
 
       {emSeparacao && (
         <div className="cartao grid gap-3 md:grid-cols-3">
@@ -217,13 +267,14 @@ export default function TelaSeparacao() {
       <div className="cartao overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
-            <tr><th className="px-2 py-2">Foto</th><th className="px-2 py-2">Descrição</th><th className="px-2 py-2">SKU</th><th className="px-2 py-2">Localização</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.origem}</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.destino}</th><th className="px-2 py-2 text-right">Qtd</th><th className="px-2 py-2 text-right">Bipado</th><th className="px-2 py-2 text-center">Separado</th><th className="px-2 py-2">Responsável</th></tr>
+            <tr><th className="px-2 py-2">Foto</th><th className="px-2 py-2">Descrição</th><th className="px-2 py-2">SKU</th><th className="px-2 py-2">Localização</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.origem}</th><th className="px-2 py-2 text-right" title="Saldo atual no Tiny">{depositos.destino}</th><th className="px-2 py-2 text-right">Qtd</th><th className="px-2 py-2 text-center">Separado</th><th className="px-2 py-2">Responsável</th></tr>
           </thead>
           <tbody>
             {itens.map((i) => {
               const completo = Number(i.qtd_bipada) >= Number(i.quantidade);
+              const minimo = transferido(i.id);
               return (
-                <tr key={i.id} className={`border-b last:border-0 ${completo ? "bg-green-700 text-white" : Number(i.qtd_bipada) > 0 ? "bg-amber-50" : ""}`}>
+                <tr key={i.id} className={`border-b last:border-0 ${completo ? "bg-green-700 text-white" : parcial ? "bg-orange-100" : Number(i.qtd_bipada) > 0 ? "bg-amber-50" : ""}`}>
                   <td className="px-2 py-1">
                     {i.imagem_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -237,20 +288,50 @@ export default function TelaSeparacao() {
                   <td className="px-2 py-1">{i.localizacao}</td>
                   <td className="px-2 py-1 text-right tabular-nums" title={saldos[i.id]?.erro}>{mostrarSaldo(saldos[i.id]?.origem, saldos[i.id], buscandoSaldos, !completo && emSeparacao && (saldos[i.id]?.origem ?? 0) < Number(i.quantidade) - Number(i.qtd_bipada))}</td>
                   <td className="px-2 py-1 text-right tabular-nums" title={saldos[i.id]?.erro}>{mostrarSaldo(saldos[i.id]?.destino, saldos[i.id], buscandoSaldos, false)}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">{Number(i.quantidade)}</td>
-                  <td className="px-2 py-1 text-right font-semibold tabular-nums">{Number(i.qtd_bipada)}</td>
-                  <td className="px-2 py-1 text-center">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5"
-                      disabled={!emSeparacao}
-                      checked={completo}
-                      onChange={(e) => {
-                        if (!sep.responsavel) return setAviso({ tipo: "alerta", texto: "Informe o responsável pela retirada antes de marcar." });
-                        const nova = e.target.checked ? Number(i.quantidade) : 0;
-                        registrar(i, nova, i.codigo, nova - Number(i.qtd_bipada));
-                      }}
-                    />
+                  <td className="px-2 py-1 text-right tabular-nums">{Number(i.quantidade).toLocaleString("pt-BR")}</td>
+                  <td className="px-2 py-1">
+                    <div className="flex items-center justify-center gap-1">
+                      {emSeparacao && (
+                        <button
+                          type="button"
+                          title="Menos 1"
+                          className="flex h-8 w-8 items-center justify-center rounded border border-slate-300 bg-white text-lg font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                          disabled={Number(i.qtd_bipada) <= minimo}
+                          onClick={() => definirQuantidade(i, Number(i.qtd_bipada) - 1)}
+                        >
+                          −
+                        </button>
+                      )}
+                      <input
+                        key={`${i.id}-${i.qtd_bipada}`}
+                        className="w-14 rounded border border-slate-300 bg-white px-1 py-1 text-center font-semibold tabular-nums text-slate-900 disabled:border-transparent disabled:bg-transparent disabled:text-inherit"
+                        inputMode="decimal"
+                        disabled={!emSeparacao}
+                        defaultValue={Number(i.qtd_bipada).toLocaleString("pt-BR")}
+                        onFocus={(e) => e.target.select()}
+                        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                        onBlur={(e) => {
+                          const v = lerValor(e.target.value);
+                          if (v === null || v === Number(i.qtd_bipada)) {
+                            e.target.value = Number(i.qtd_bipada).toLocaleString("pt-BR");
+                            return;
+                          }
+                          definirQuantidade(i, v);
+                        }}
+                      />
+                      {emSeparacao && (
+                        <button
+                          type="button"
+                          title="Mais 1"
+                          className="flex h-8 w-8 items-center justify-center rounded border border-slate-300 bg-white text-lg font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                          disabled={completo}
+                          onClick={() => definirQuantidade(i, Number(i.qtd_bipada) + 1)}
+                        >
+                          +
+                        </button>
+                      )}
+                      <span className="w-5 text-center text-lg" title={completo ? "Separação confirmada" : "Quantidade incompleta"}>{completo ? "✓" : ""}</span>
+                    </div>
                   </td>
                   <td className="px-2 py-1 text-xs">{i.responsavel}</td>
                 </tr>
@@ -263,11 +344,11 @@ export default function TelaSeparacao() {
       <div className="flex flex-wrap gap-2">
         <button className="botao-secundario" disabled={buscandoSaldos} onClick={atualizarSaldos}>{buscandoSaldos ? <><Spinner className="h-4 w-4" /> Atualizando saldos...</> : "Atualizar saldos"}</button>
         {emSeparacao && (
-          <button className="botao" disabled={Boolean(ocupado) || completos === 0} onClick={finalizar}>
-            {tudoCompleto ? "Finalizar e transferir estoque" : "Finalizar (parcial)"}
+          <button className="botao" disabled={Boolean(ocupado) || !algoSeparado} onClick={finalizar}>
+            {parcial ? (tudoCompleto ? "Regularizar e concluir" : "Regularizar") : tudoCompleto ? "Finalizar e transferir estoque" : "Finalizar (parcial)"}
           </button>
         )}
-        {sep.situacao === "finalizada" && (
+        {(sep.situacao === "finalizada" || parcial) && (
           <>
             <Link href={`/almoxarifado/${sep.id}/comprovante`} className="botao">Comprovante de retirada</Link>
             <button className="botao-perigo" disabled={Boolean(ocupado)} onClick={() => confirm("Estornar as transferências desta separação no Tiny?") && executar("estornar")}>Estornar</button>

@@ -88,7 +88,7 @@ export type Separacao = {
   observacao_interna: string;
   data_pedido: string;
   vendedor: string;
-  situacao: "em_separacao" | "finalizada" | "estornada";
+  situacao: "em_separacao" | "parcial" | "finalizada" | "estornada";
   responsavel: string;
   ciclo: number;
   iniciada_em: string;
@@ -112,6 +112,8 @@ export type ItemSeparacao = {
 export type Movimento = {
   id: number;
   separacao_id: string | null;
+  item_id?: string | null;
+  ciclo?: number;
   empresa_id: number;
   numero_pv: string;
   codigo: string;
@@ -129,6 +131,7 @@ export const NOME_EMPRESA: Record<number, string> = { 1: "JR", 2: "B&B" };
 
 export const ROTULO_SEPARACAO: Record<Separacao["situacao"], string> = {
   em_separacao: "Em separação",
+  parcial: "Separada parcial",
   finalizada: "Finalizada",
   estornada: "Estornada",
 };

@@ -85,7 +85,7 @@ export default function Dashboard() {
           .range(de, ate),
       ),
       buscarTudo<Finalizacao>((de, ate) =>
-        sb.from("separacoes").select("empresa_id, finalizada_em").eq("situacao", "finalizada").gte("finalizada_em", desde.toISOString()).range(de, ate),
+        sb.from("separacoes").select("empresa_id, finalizada_em").in("situacao", ["finalizada", "parcial"]).gte("finalizada_em", desde.toISOString()).range(de, ate),
       ),
       buscarTudo<Finalizacao>((de, ate) =>
         sb.from("retiradas_insumos").select("empresa_id, finalizada_em").eq("situacao", "finalizada").gte("finalizada_em", desde.toISOString()).range(de, ate),

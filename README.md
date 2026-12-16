@@ -19,7 +19,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 ### 1. Banco de dados no Supabase
 
 1. Em [supabase.com](https://supabase.com), crie um projeto (região São Paulo).
-2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql` e `0003_insumos.sql` (cada arquivo uma única vez, em ordem).
+2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql`, `0003_insumos.sql` e `0004_separacao_parcial.sql` (cada arquivo uma única vez, em ordem).
 3. Em **Authentication → Sign In / Providers → Email**, desligue **Allow new users to sign up**. Assim só quem você cadastrar entra.
 4. Em **Authentication → Users → Add user → Create new user**, crie o seu usuário (marque *Auto Confirm User*). O primeiro usuário vira administrador automaticamente. Os próximos você cria pela tela **Usuários** do sistema.
 5. Em **Project Settings → API Keys**, copie a *Project URL*, a *publishable key* e a *secret key*.
@@ -56,6 +56,9 @@ O formato antigo de 6 colunas (sem DESCONTO) também é aceito.
 - Ao finalizar, cada item bipado tem uma **saída** no depósito de origem e uma **entrada** no depósito de destino, com o P.V na observação. Os nomes dos depósitos ficam na tabela `empresas` (padrão: `almoxarifado` → `Oficina`) e precisam ser iguais aos do Tiny.
 - Cada lançamento é gravado em `movimentos_estoque`. Repetir a finalização nunca lança duas vezes. O estorno faz o movimento contrário.
 - Os itens de orçamento com o mesmo P.V (e mesma empresa) passam para SEPARADO.
+- A quantidade separada de cada item é bipada ou ajustada com os botões + e −. Quando chega à quantidade do pedido, o item fica confirmado (verde).
+- Se finalizar com quantidade faltando, o sistema avisa quais itens conferir, transfere só o que foi separado e a separação fica **Separada parcial**. Ao completar, **Regularizar** transfere só a diferença.
+- O comprovante lista apenas os itens separados.
 
 ## Dashboard
 
