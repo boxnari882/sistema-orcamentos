@@ -54,6 +54,8 @@ export type Item = {
   pv: string;
   situacao: Situacao;
   situacao_desde: string;
+  /** Em orçamento das duas empresas: empresa do P.V deste item. */
+  pv_empresa_id?: number | null;
 };
 
 export type Fornecedor = { id: string; nome: string; ativo: boolean };

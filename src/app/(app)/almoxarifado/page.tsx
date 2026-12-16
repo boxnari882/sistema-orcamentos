@@ -19,7 +19,7 @@ type Consulta = {
   existente: { id: string; situacao: string } | null;
 };
 
-type PvDaPlaca = { pv: string; empresaId: number; orcamento: string; modelo: string; itens: number };
+type PvDaPlaca = { pv: string; empresaId: number; orcamento: string; modelo: string; itens: number; semEmpresa?: boolean };
 
 export default function Almoxarifado() {
   const router = useRouter();
@@ -44,22 +44,27 @@ export default function Almoxarifado() {
       setPvsDaPlaca([]);
       return;
     }
-    const { data: orcs } = await sb.from("orcamentos").select("id, numero, empresa_id").eq("veiculo_id", v.id);
+    const { data: orcs } = await sb.from("orcamentos").select("id, numero, empresa_id, ambas_empresas").eq("veiculo_id", v.id);
     const ids = (orcs ?? []).map((o) => o.id);
     const { data: itens } = ids.length
-      ? await sb.from("itens_orcamento").select("orcamento_id, pv").in("orcamento_id", ids).neq("pv", "")
-      : { data: [] as { orcamento_id: string; pv: string }[] };
+      ? await sb.from("itens_orcamento").select("orcamento_id, pv, pv_empresa_id").in("orcamento_id", ids).neq("pv", "")
+      : { data: [] as { orcamento_id: string; pv: string; pv_empresa_id: number | null }[] };
     const mapa = new Map<string, PvDaPlaca>();
     for (const i of itens ?? []) {
       const o = (orcs ?? []).find((x) => x.id === i.orcamento_id)!;
+      // Orçamento das duas empresas: usa a empresa informada no item; sem ela, mostra o P.V nas duas.
+      const empresas: number[] = o.ambas_empresas ? (i.pv_empresa_id ? [i.pv_empresa_id] : [1, 2]) : [o.empresa_id];
       for (const pv of String(i.pv).split(/[\s,;/]+/).filter(Boolean)) {
-        const chave = `${o.empresa_id}-${pv}`;
-        const atual = mapa.get(chave) ?? { pv, empresaId: o.empresa_id, orcamento: o.numero, modelo: v.modelo, itens: 0 };
-        atual.itens++;
-        mapa.set(chave, atual);
+        for (const empresaId of empresas) {
+          const chave = `${empresaId}-${pv}`;
+          const atual = mapa.get(chave) ?? { pv, empresaId, orcamento: o.numero, modelo: v.modelo, itens: 0, semEmpresa: empresas.length > 1 };
+          if (!atual.orcamento.split(", ").includes(o.numero)) atual.orcamento += `, ${o.numero}`;
+          atual.itens++;
+          mapa.set(chave, atual);
+        }
       }
     }
-    setPvsDaPlaca([...mapa.values()].sort((a, b) => b.pv.localeCompare(a.pv, "pt-BR", { numeric: true })));
+    setPvsDaPlaca([...mapa.values()].sort((a, b) => b.pv.localeCompare(a.pv, "pt-BR", { numeric: true }) || a.empresaId - b.empresaId));
   }
 
   async function escolherPv(item: PvDaPlaca) {
@@ -175,7 +180,10 @@ export default function Almoxarifado() {
               {pvsDaPlaca.map((p) => (
                 <tr key={`${p.empresaId}-${p.pv}`} className="border-b last:border-0">
                   <td className="py-1 font-medium">{p.pv}</td>
-                  <td className="py-1">{NOME_EMPRESA[p.empresaId]}</td>
+                  <td className="py-1">
+                    {NOME_EMPRESA[p.empresaId]}
+                    {p.semEmpresa && <span className="ml-1 text-xs text-amber-700" title="O orçamento é das duas empresas e o item não diz de qual é este P.V">(confirmar)</span>}
+                  </td>
                   <td className="py-1">{p.orcamento}</td>
                   <td className="py-1">{mostrarPlaca(placa)} {p.modelo}</td>
                   <td className="py-1 text-right tabular-nums">{p.itens}</td>

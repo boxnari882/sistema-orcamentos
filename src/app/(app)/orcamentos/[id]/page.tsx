@@ -324,6 +324,13 @@ export default function DetalheOrcamento() {
           >
             Informar P.V
           </button>
+          {orc.ambas_empresas && (
+            <select className="campo w-auto" value="" onChange={(e) => e.target.value && alterarItens(ids, { pv_empresa_id: Number(e.target.value) })}>
+              <option value="">Empresa do P.V...</option>
+              <option value="1">JR</option>
+              <option value="2">B&amp;B</option>
+            </select>
+          )}
           <button className="botao-perigo" onClick={() => excluirItens(ids)}>Excluir</button>
           <button className="text-sm text-slate-600 underline" onClick={() => setSelecionados(new Set())}>limpar seleção</button>
         </div>
@@ -411,7 +418,21 @@ export default function DetalheOrcamento() {
                   <td className="px-1"><CampoNumerico item={i} campo="preco_original" salvar={alterarItens} moeda /></td>
                   <td className="px-1"><CampoNumerico item={i} campo="preco_liquido" salvar={alterarItens} moeda /></td>
                   <td className="px-1"><CampoLivre item={i} campo="sku" salvar={alterarItens} mono /></td>
-                  <td className="px-1"><CampoLivre item={i} campo="pv" salvar={alterarItens} mono /></td>
+                  <td className="px-1">
+                    <CampoLivre item={i} campo="pv" salvar={alterarItens} mono />
+                    {orc.ambas_empresas && (
+                      <select
+                        className={`mt-0.5 w-full rounded border px-0.5 text-[10px] ${i.pv && !i.pv_empresa_id ? "border-amber-400 bg-amber-50" : "border-slate-200"}`}
+                        title="Empresa do P.V"
+                        value={i.pv_empresa_id ?? ""}
+                        onChange={(e) => alterarItens([i.id], { pv_empresa_id: e.target.value ? Number(e.target.value) : null })}
+                      >
+                        <option value="">empresa?</option>
+                        <option value="1">JR</option>
+                        <option value="2">B&amp;B</option>
+                      </select>
+                    )}
+                  </td>
                   <td className="px-1 py-1">
                     <select
                       className={`w-full rounded border px-1 py-0.5 text-xs font-medium ${COR_SITUACAO[i.situacao]}`}

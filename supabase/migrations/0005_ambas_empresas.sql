@@ -37,3 +37,6 @@ join public.empresas e on e.id = o.empresa_id
 left join public.veiculos v on v.id = o.veiculo_id
 left join public.itens_orcamento i on i.orcamento_id = o.id
 group by o.id, e.nome, v.placa, v.modelo;
+
+-- Em orçamento das duas empresas, cada item diz de qual empresa é o P.V dele.
+alter table public.itens_orcamento add column if not exists pv_empresa_id smallint references public.empresas (id);
