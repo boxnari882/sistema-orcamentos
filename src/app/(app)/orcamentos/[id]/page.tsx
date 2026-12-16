@@ -30,7 +30,7 @@ type Coluna = CampoTexto | CampoNumero | "situacao";
 /** Larguras em px; o Título (sem largura) fica com o espaço que sobrar. */
 const COLUNAS: { coluna: Coluna; titulo: string; largura?: number; filtro?: boolean }[] = [
   { coluna: "qtd", titulo: "Qtd", largura: 52 },
-  { coluna: "codigo", titulo: "Código", largura: 130 },
+  { coluna: "codigo", titulo: "Código", largura: 150 },
   { coluna: "titulo", titulo: "Título" },
   { coluna: "fornecimento", titulo: "Fornecimento", largura: 160, filtro: true },
   { coluna: "preco_original", titulo: "Preço original", largura: 110 },
@@ -408,6 +408,21 @@ export default function DetalheOrcamento() {
                           <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
                             <circle cx="8.5" cy="8.5" r="5.5" />
                             <path d="M13 13l4.5 4.5" strokeLinecap="round" />
+                          </svg>
+                        </a>
+                      )}
+                      {i.codigo?.trim() && (
+                        <a
+                          href={`https://lista.mercadolivre.com.br/${encodeURIComponent(i.codigo.trim().replace(/\s+/g, "-"))}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Pesquisar código no Mercado Livre"
+                          className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-yellow-100 hover:text-yellow-700"
+                        >
+                          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <path d="M2 3h2.2l2 9.5h9.3L17.5 6H5.2" />
+                            <circle cx="7.5" cy="16" r="1.3" />
+                            <circle cx="14.5" cy="16" r="1.3" />
                           </svg>
                         </a>
                       )}
