@@ -91,7 +91,7 @@ export function nomeCliente(p: PedidoTiny): string {
 
 type SeparacaoResumo = { id: string; numero?: string; idOrigem?: string; situacao?: string; destinatario?: string };
 
-function dataTiny(d: Date) {
+export function dataTiny(d: Date) {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
@@ -236,4 +236,40 @@ export async function lancarEstoque(
 export function saldoNoDeposito(est: { depositos: SaldoDeposito[] }, deposito: string): number | null {
   const d = est.depositos.find((x) => x.nome.trim().toLowerCase() === deposito.trim().toLowerCase());
   return d ? d.saldo : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pedidos por período (busca pela placa)                              */
+/* ------------------------------------------------------------------ */
+
+export type PedidoResumo = { id: string; numero: string; data_pedido?: string; nome?: string; situacao?: string };
+
+/** Lista os pedidos de venda criados no período (dd/mm/aaaa), 100 por página. */
+export async function listarPedidos(empresaId: number, dataInicial: string, dataFinal: string, maxPaginas = 10): Promise<PedidoResumo[]> {
+  const todos: PedidoResumo[] = [];
+  let paginas = 1;
+  for (let pagina = 1; pagina <= paginas && pagina <= maxPaginas; pagina++) {
+    let r: Retorno;
+    try {
+      r = await tiny(empresaId, "pedidos.pesquisa.php", { dataInicial, dataFinal, pagina: String(pagina) });
+    } catch (e) {
+      if (e instanceof ErroTiny && e.codigo === 20) break; // nenhum pedido
+      throw e;
+    }
+    paginas = Number(r.numero_paginas) || 1;
+    todos.push(...((r.pedidos as { pedido: PedidoResumo }[]) ?? []).map((p) => p.pedido ?? (p as unknown as PedidoResumo)));
+  }
+  return todos;
+}
+
+/** Observações do pedido (campo "Observações"; inclui as internas). */
+export async function observacoesDoPedido(empresaId: number, idPedido: string): Promise<string> {
+  const r = await tiny(empresaId, "pedido.obter.php", { id: idPedido });
+  const p = r.pedido as { obs?: string; obs_interna?: string };
+  return [p?.obs, p?.obs_interna].filter(Boolean).join("\n");
+}
+
+export function dataTinyParaIso(d: string | undefined): string | null {
+  const [dia, mes, ano] = String(d ?? "").split("/").map(Number);
+  return ano ? `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}` : null;
 }

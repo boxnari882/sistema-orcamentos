@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bloqueio, Carregando } from "@/components/Carregando";
 import { api } from "@/lib/api";
 import { mostrarPlaca, normalizarPlaca } from "@/lib/formato";
@@ -19,7 +19,26 @@ type Consulta = {
   existente: { id: string; situacao: string } | null;
 };
 
-type PvDaPlaca = { pv: string; empresaId: number; orcamento: string; modelo: string; itens: number; semEmpresa?: boolean };
+type PvDaPlaca = {
+  pv: string;
+  empresaId: number;
+  orcamento: string;
+  modelo: string;
+  itens: number;
+  semEmpresa?: boolean;
+  /** Achado nas observações do pedido no Tiny. */
+  noTiny?: boolean;
+  cliente?: string;
+  data?: string | null;
+};
+
+type RespostaPlaca = {
+  pedidos: { empresa_id: number; numero: string; data_pedido: string | null; cliente: string; situacao: string }[];
+  pendentes: number;
+  total: number;
+  avisos: string[];
+  dias: number;
+};
 
 export default function Almoxarifado() {
   const router = useRouter();
@@ -31,40 +50,75 @@ export default function Almoxarifado() {
   const [recentes, setRecentes] = useState<Separacao[]>([]);
   const [placa, setPlaca] = useState("");
   const [pvsDaPlaca, setPvsDaPlaca] = useState<PvDaPlaca[] | null>(null);
+  const buscaAtual = useRef(0);
+  const [buscaTiny, setBuscaTiny] = useState<{ placa: string; texto: string; fim: boolean; aviso: string } | null>(null);
 
-  /** Procura os P.Vs informados nos orçamentos do veículo (placa com ou sem "-"). */
+  /**
+   * Procura os P.Vs da placa (com ou sem "-"): nos orçamentos do veículo e
+   * no campo Observações dos pedidos de venda do Tiny das duas empresas.
+   */
   async function buscarPorPlaca(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
     const p = normalizarPlaca(placa);
     if (p.length < 7) return setErro("Digite a placa completa (ex.: ABC-1D23 ou ABC1D23).");
     const sb = supabase();
-    const { data: v } = await sb.from("veiculos").select("id, modelo").eq("placa", p).maybeSingle();
-    if (!v) {
-      setPvsDaPlaca([]);
-      return;
-    }
-    const { data: orcs } = await sb.from("orcamentos").select("id, numero, empresa_id, ambas_empresas").eq("veiculo_id", v.id);
-    const ids = (orcs ?? []).map((o) => o.id);
-    const { data: itens } = ids.length
-      ? await sb.from("itens_orcamento").select("orcamento_id, pv, pv_empresa_id").in("orcamento_id", ids).neq("pv", "")
-      : { data: [] as { orcamento_id: string; pv: string; pv_empresa_id: number | null }[] };
+    const minhaBusca = ++buscaAtual.current;
     const mapa = new Map<string, PvDaPlaca>();
-    for (const i of itens ?? []) {
-      const o = (orcs ?? []).find((x) => x.id === i.orcamento_id)!;
-      // Orçamento das duas empresas: usa a empresa informada no item; sem ela, mostra o P.V nas duas.
-      const empresas: number[] = o.ambas_empresas ? (i.pv_empresa_id ? [i.pv_empresa_id] : [1, 2]) : [o.empresa_id];
-      for (const pv of String(i.pv).split(/[\s,;/]+/).filter(Boolean)) {
-        for (const empresaId of empresas) {
-          const chave = `${empresaId}-${pv}`;
-          const atual = mapa.get(chave) ?? { pv, empresaId, orcamento: o.numero, modelo: v.modelo, itens: 0, semEmpresa: empresas.length > 1 };
-          if (!atual.orcamento.split(", ").includes(o.numero)) atual.orcamento += `, ${o.numero}`;
-          atual.itens++;
-          mapa.set(chave, atual);
+    const mostrar = () => minhaBusca === buscaAtual.current && setPvsDaPlaca([...mapa.values()].sort((a, b) => b.pv.localeCompare(a.pv, "pt-BR", { numeric: true }) || a.empresaId - b.empresaId));
+
+    // 1. Orçamentos do veículo.
+    const { data: v } = await sb.from("veiculos").select("id, modelo").eq("placa", p).maybeSingle();
+    if (v) {
+      const { data: orcs } = await sb.from("orcamentos").select("id, numero, empresa_id, ambas_empresas").eq("veiculo_id", v.id);
+      const ids = (orcs ?? []).map((o) => o.id);
+      const { data: itens } = ids.length
+        ? await sb.from("itens_orcamento").select("orcamento_id, pv, pv_empresa_id").in("orcamento_id", ids).neq("pv", "")
+        : { data: [] as { orcamento_id: string; pv: string; pv_empresa_id: number | null }[] };
+      for (const i of itens ?? []) {
+        const o = (orcs ?? []).find((x) => x.id === i.orcamento_id)!;
+        // Orçamento das duas empresas: usa a empresa informada no item; sem ela, mostra o P.V nas duas.
+        const empresas: number[] = o.ambas_empresas ? (i.pv_empresa_id ? [i.pv_empresa_id] : [1, 2]) : [o.empresa_id];
+        for (const pv of String(i.pv).split(/[\s,;/]+/).filter(Boolean)) {
+          for (const empresaId of empresas) {
+            const chave = `${empresaId}-${pv}`;
+            const atual = mapa.get(chave) ?? { pv, empresaId, orcamento: o.numero, modelo: v.modelo, itens: 0, semEmpresa: empresas.length > 1 };
+            if (!atual.orcamento.split(", ").includes(o.numero)) atual.orcamento += `, ${o.numero}`;
+            atual.itens++;
+            mapa.set(chave, atual);
+          }
         }
       }
     }
-    setPvsDaPlaca([...mapa.values()].sort((a, b) => b.pv.localeCompare(a.pv, "pt-BR", { numeric: true }) || a.empresaId - b.empresaId));
+    mostrar();
+
+    // 2. Observações dos pedidos no Tiny (a primeira busca lê todos os pedidos do período; as próximas são rápidas).
+    setBuscaTiny({ placa: p, texto: "Procurando a placa nas observações dos pedidos do Tiny...", fim: false, aviso: "" });
+    try {
+      for (let n = 0; n < 40; n++) {
+        const r = await api<RespostaPlaca>("/api/tiny/placa", { placa: p, listar: n === 0 });
+        if (minhaBusca !== buscaAtual.current) return; // outra busca começou
+        for (const x of r.pedidos) {
+          const chave = `${x.empresa_id}-${x.numero}`;
+          const atual = mapa.get(chave) ?? { pv: x.numero, empresaId: x.empresa_id, orcamento: "", modelo: v?.modelo ?? "", itens: 0 };
+          mapa.set(chave, { ...atual, noTiny: true, semEmpresa: false, cliente: x.cliente, data: x.data_pedido });
+        }
+        // Um P.V achado no Tiny confirma a empresa: tira a duplicata "(confirmar)" da outra.
+        for (const [chave, item] of mapa) {
+          if (item.semEmpresa && [...mapa.values()].some((o) => o.pv === item.pv && o.noTiny && o.empresaId !== item.empresaId)) mapa.delete(chave);
+        }
+        mostrar();
+        const lidos = Math.max(0, r.total - r.pendentes);
+        const aviso = r.avisos.join(" ");
+        if (r.pendentes <= 0) {
+          setBuscaTiny({ placa: p, texto: `Pedidos do Tiny dos últimos ${r.dias} dias verificados (${r.total}).`, fim: true, aviso });
+          break;
+        }
+        setBuscaTiny({ placa: p, texto: `Procurando a placa nas observações dos pedidos do Tiny... ${lidos} de ${r.total} lidos (só na primeira vez demora).`, fim: false, aviso });
+      }
+    } catch (err) {
+      setBuscaTiny({ placa: p, texto: "", fim: true, aviso: `Busca no Tiny: ${(err as Error).message}` });
+    }
   }
 
   async function escolherPv(item: PvDaPlaca) {
@@ -168,13 +222,20 @@ export default function Almoxarifado() {
           </div>
           <button className="botao-secundario" disabled={normalizarPlaca(placa).length < 7}>Buscar pela placa</button>
         </div>
-        {pvsDaPlaca && pvsDaPlaca.length === 0 && (
-          <p className="text-sm text-slate-500">Nenhum P.V encontrado para a placa {mostrarPlaca(placa)}. Os P.Vs vêm da coluna P.V dos orçamentos do veículo.</p>
+        {buscaTiny && buscaTiny.placa === normalizarPlaca(placa) && (
+          <>
+            {!buscaTiny.fim && <Carregando texto={buscaTiny.texto} />}
+            {buscaTiny.fim && buscaTiny.texto && <p className="text-xs text-slate-500">{buscaTiny.texto}</p>}
+            {buscaTiny.aviso && <p className="text-xs text-amber-700">{buscaTiny.aviso}</p>}
+          </>
+        )}
+        {pvsDaPlaca && pvsDaPlaca.length === 0 && buscaTiny?.fim && (
+          <p className="text-sm text-slate-500">Nenhum P.V encontrado para a placa {mostrarPlaca(placa)}, nem nos orçamentos nem nas observações dos pedidos do Tiny.</p>
         )}
         {pvsDaPlaca && pvsDaPlaca.length > 0 && (
           <table className="w-full text-sm">
             <thead className="border-b text-left text-xs uppercase text-slate-500">
-              <tr><th className="py-1">P.V</th><th className="py-1">Empresa</th><th className="py-1">Orçamento</th><th className="py-1">Veículo</th><th className="py-1 text-right">Itens</th><th></th></tr>
+              <tr><th className="py-1">P.V</th><th className="py-1">Empresa</th><th className="py-1">Onde foi achado</th><th className="py-1">Cliente / veículo</th><th className="py-1 text-right">Itens no orçamento</th><th></th></tr>
             </thead>
             <tbody>
               {pvsDaPlaca.map((p) => (
@@ -184,9 +245,13 @@ export default function Almoxarifado() {
                     {NOME_EMPRESA[p.empresaId]}
                     {p.semEmpresa && <span className="ml-1 text-xs text-amber-700" title="O orçamento é das duas empresas e o item não diz de qual é este P.V">(confirmar)</span>}
                   </td>
-                  <td className="py-1">{p.orcamento}</td>
-                  <td className="py-1">{mostrarPlaca(placa)} {p.modelo}</td>
-                  <td className="py-1 text-right tabular-nums">{p.itens}</td>
+                  <td className="py-1">
+                    {p.orcamento && <span>Orçamento {p.orcamento}</span>}
+                    {p.orcamento && p.noTiny && " · "}
+                    {p.noTiny && <span className="rounded bg-blue-50 px-1 text-xs text-blue-700">Tiny{p.data ? ` ${new Date(p.data + "T12:00").toLocaleDateString("pt-BR")}` : ""}</span>}
+                  </td>
+                  <td className="py-1">{p.cliente || `${mostrarPlaca(placa)} ${p.modelo}`}</td>
+                  <td className="py-1 text-right tabular-nums">{p.itens || "-"}</td>
                   <td className="py-1 text-right"><button type="button" className="botao py-1" disabled={Boolean(ocupado)} onClick={() => escolherPv(p)}>Buscar P.V</button></td>
                 </tr>
               ))}
