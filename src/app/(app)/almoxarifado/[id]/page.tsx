@@ -100,6 +100,7 @@ export default function TelaSeparacao() {
   // Pode separar enquanto está em separação ou parcial (para regularizar).
   const emSeparacao = sep?.situacao === "em_separacao" || sep?.situacao === "parcial";
   const parcial = sep?.situacao === "parcial";
+  const estornada = sep?.situacao === "estornada";
   const completos = itens.filter((i) => Number(i.qtd_bipada) >= Number(i.quantidade)).length;
   const tudoCompleto = itens.length > 0 && completos === itens.length;
   const algoSeparado = itens.some((i) => Number(i.qtd_bipada) > 0);
@@ -131,10 +132,12 @@ export default function TelaSeparacao() {
 
   async function registrar(item: ItemSeparacao, novaQtd: number, codigo: string, qtdLeitura: number) {
     const responsavel = sep?.responsavel ?? "";
-    setItens((atual) => atual.map((i) => (i.id === item.id ? { ...i, qtd_bipada: novaQtd, responsavel } : i)));
+    // Separar de novo tira a marca de estornado.
+    const estornado = novaQtd > 0 ? false : item.estornado;
+    setItens((atual) => atual.map((i) => (i.id === item.id ? { ...i, qtd_bipada: novaQtd, responsavel, estornado } : i)));
     const sb = supabase();
     const [{ error }] = await Promise.all([
-      sb.from("itens_separacao").update({ qtd_bipada: novaQtd, responsavel }).eq("id", item.id),
+      sb.from("itens_separacao").update({ qtd_bipada: novaQtd, responsavel, estornado: Boolean(estornado) }).eq("id", item.id),
       sb.from("leituras_separacao").insert({ separacao_id: id, item_id: item.id, codigo, quantidade: qtdLeitura, responsavel }),
     ]);
     if (error) setAviso({ tipo: "erro", texto: error.message });
@@ -170,16 +173,24 @@ export default function TelaSeparacao() {
     await supabase().from("separacoes").update({ responsavel: valor }).eq("id", sep.id);
   }
 
-  async function executar(acao: "finalizar" | "estornar") {
+  async function executar(acao: "finalizar" | "estornar", item?: ItemSeparacao) {
     setAviso(null);
     try {
       for (let n = 0; n < 20; n++) {
-        setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : "Lançando o estorno no Tiny...");
-        const r = await api<{ pendentes: number; parcial?: boolean; divergentes?: number }>("/api/tiny/finalizar", { separacaoId: id, acao });
+        setOcupado(acao === "finalizar" ? "Transferindo no Tiny (almoxarifado → Oficina)..." : item ? `Estornando ${item.codigo} no Tiny...` : "Lançando o estorno no Tiny...");
+        const r = await api<{ pendentes: number; parcial?: boolean; divergentes?: number; situacao?: string }>("/api/tiny/finalizar", { separacaoId: id, acao, itemId: item?.id });
         await carregar();
         if (r.pendentes <= 0) {
           atualizarSaldos();
-          if (r.parcial) {
+          if (item) {
+            setAviso({
+              tipo: "alerta",
+              texto:
+                r.situacao === "estornada"
+                  ? `${item.descricao}: estornado. Não sobrou nenhum item transferido, então a separação ficou como estornada.`
+                  : `${item.descricao}: estornado. A separação ficou como parcial; separe de novo e clique em "Regularizar" se precisar.`,
+            });
+          } else if (r.parcial) {
             setAviso({
               tipo: "alerta",
               texto: `Separação PARCIAL: o que foi separado já foi transferido, mas ${r.divergentes} item(ns) estão com a quantidade diferente do pedido. Verifique e, quando completar, clique em "Regularizar".`,
@@ -227,7 +238,7 @@ export default function TelaSeparacao() {
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/almoxarifado" className="text-sm text-slate-500 hover:underline">← Almoxarifado</Link>
         <h1 className="text-xl font-semibold">P.V {sep.numero_pv} <span className="text-base font-normal text-slate-500">({NOME_EMPRESA[sep.empresa_id]})</span></h1>
-        <span className={`rounded px-2 py-0.5 text-xs font-medium ${parcial ? "bg-orange-500 text-white" : emSeparacao ? "bg-amber-100 text-amber-800" : sep.situacao === "finalizada" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>
+        <span className={`rounded px-2 py-0.5 text-xs font-medium ${parcial ? "bg-orange-500 text-white" : estornada ? "bg-yellow-400 text-yellow-950" : emSeparacao ? "bg-amber-100 text-amber-800" : sep.situacao === "finalizada" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>
           {ROTULO_SEPARACAO[sep.situacao]}
         </span>
         <span className="ml-auto text-sm tabular-nums text-slate-600">{completos} de {itens.length} itens completos</span>
@@ -273,8 +284,11 @@ export default function TelaSeparacao() {
             {itens.map((i) => {
               const completo = Number(i.qtd_bipada) >= Number(i.quantidade);
               const minimo = transferido(i.id);
+              // Estornado: volta para amarelo, marcado como estornado (até ser separado de novo).
+              const estornado = Boolean(i.estornado) && Number(i.qtd_bipada) === 0;
+              const podeEstornar = (parcial || sep.situacao === "finalizada") && minimo > 0;
               return (
-                <tr key={i.id} className={`border-b last:border-0 ${completo ? "bg-green-700 text-white" : parcial ? "bg-orange-100" : Number(i.qtd_bipada) > 0 ? "bg-amber-50" : ""}`}>
+                <tr key={i.id} className={`border-b last:border-0 ${estornado ? "bg-yellow-200 text-yellow-950" : completo ? "bg-green-700 text-white" : parcial ? "bg-orange-100" : Number(i.qtd_bipada) > 0 ? "bg-amber-50" : ""}`}>
                   <td className="px-2 py-1">
                     {i.imagem_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -330,7 +344,25 @@ export default function TelaSeparacao() {
                           +
                         </button>
                       )}
-                      <span className="w-5 text-center text-lg" title={completo ? "Separação confirmada" : "Quantidade incompleta"}>{completo ? "✓" : ""}</span>
+                      {estornado ? (
+                        <span className="rounded bg-yellow-600 px-1.5 py-0.5 text-[10px] font-bold text-white">ESTORNADO</span>
+                      ) : (
+                        <span className="w-5 text-center text-lg" title={completo ? "Separação confirmada" : "Quantidade incompleta"}>{completo ? "✓" : ""}</span>
+                      )}
+                      {podeEstornar && (
+                        <button
+                          type="button"
+                          title={`Estornar ${minimo} transferido(s) deste item no Tiny`}
+                          className="ml-1 rounded border border-red-300 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                          disabled={Boolean(ocupado)}
+                          onClick={() =>
+                            confirm(`Estornar o item ${i.codigo} (${i.descricao})?\n\n${minimo.toLocaleString("pt-BR")} unidade(s) voltam da ${depositos.destino} para o ${depositos.origem} no Tiny.`) &&
+                            executar("estornar", i)
+                          }
+                        >
+                          Estornar
+                        </button>
+                      )}
                     </div>
                   </td>
                   <td className="px-2 py-1 text-xs">{i.responsavel}</td>
@@ -351,7 +383,7 @@ export default function TelaSeparacao() {
         {(sep.situacao === "finalizada" || parcial) && (
           <>
             <Link href={`/almoxarifado/${sep.id}/comprovante`} className="botao">Comprovante de retirada</Link>
-            <button className="botao-perigo" disabled={Boolean(ocupado)} onClick={() => confirm("Estornar as transferências desta separação no Tiny?") && executar("estornar")}>Estornar</button>
+            <button className="botao-perigo" disabled={Boolean(ocupado)} onClick={() => confirm("Estornar TODOS os itens transferidos desta separação no Tiny?") && executar("estornar")}>Estornar tudo</button>
           </>
         )}
         {sep.situacao === "estornada" && <button className="botao-secundario" onClick={reabrir}>Reabrir separação</button>}

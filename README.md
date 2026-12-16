@@ -59,6 +59,7 @@ O formato antigo de 6 colunas (sem DESCONTO) também é aceito.
 - A quantidade separada de cada item é bipada ou ajustada com os botões + e −. Quando chega à quantidade do pedido, o item fica confirmado (verde).
 - Se finalizar com quantidade faltando, o sistema avisa quais itens conferir, transfere só o que foi separado e a separação fica **Separada parcial**. Ao completar, **Regularizar** transfere só a diferença.
 - O comprovante lista apenas os itens separados.
+- Cada item transferido tem o botão **Estornar**, que desfaz só ele no Tiny; **Estornar tudo** desfaz a separação inteira. Itens estornados ficam amarelos, marcados como ESTORNADO, até serem separados de novo.
 
 ## Dashboard
 

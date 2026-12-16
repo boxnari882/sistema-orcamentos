@@ -107,6 +107,8 @@ export type ItemSeparacao = {
   imagem_consultada: boolean;
   qtd_bipada: number;
   responsavel: string;
+  /** A transferência deste item foi estornada (volta a amarelo). */
+  estornado?: boolean;
 };
 
 export type Movimento = {

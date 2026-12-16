@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   const db = auth.admin;
   const inicio = Date.now();
   try {
-    const { separacaoId, acao } = await request.json();
+    const { separacaoId, acao, itemId } = await request.json();
     const estornar = acao === "estornar";
 
     const { data: sep } = await db.from("separacoes").select("*").eq("id", separacaoId).single();
@@ -39,10 +39,10 @@ export async function POST(request: Request) {
     const lancado = (itemId: string, deposito: string, estorno: boolean) =>
       arredondar((feitos ?? []).filter((m) => m.item_id === itemId && m.deposito === deposito && m.estorno === estorno).reduce((s, m) => s + Number(m.quantidade), 0));
     const separado = (i: Item) => arredondar(Math.min(Number(i.qtd_bipada), Number(i.quantidade)));
-    // Quanto falta lançar neste depósito: na finalização, o separado menos o já transferido;
-    // no estorno, o transferido menos o já estornado.
-    const falta = (i: Item, deposito: string) =>
-      arredondar(estornar ? lancado(i.id, deposito, false) - lancado(i.id, deposito, true) : separado(i) - lancado(i.id, deposito, false));
+    // Saldo líquido já movido neste depósito (lançado menos estornado).
+    const liquido = (i: Item, deposito: string) => arredondar(lancado(i.id, deposito, false) - lancado(i.id, deposito, true));
+    // Quanto falta lançar: na finalização, o separado menos o líquido; no estorno, o líquido.
+    const falta = (i: Item, deposito: string) => (estornar ? liquido(i, deposito) : arredondar(separado(i) - liquido(i, deposito)));
 
     // Na finalização: saída na origem e entrada no destino. No estorno: o contrário.
     const passos: { deposito: string; tipo: "E" | "S" }[] = estornar
@@ -50,7 +50,10 @@ export async function POST(request: Request) {
       : [{ deposito: origem, tipo: "S" }, { deposito: destino, tipo: "E" }];
 
     const todos = (itens ?? []) as Item[];
-    const aLancar = todos.filter((i) => passos.some((p) => falta(i, p.deposito) > 0));
+    // Estorno de um item só, ou da separação inteira.
+    const alvo = estornar && itemId ? todos.filter((i) => i.id === itemId) : todos;
+    if (estornar && itemId && !alvo.length) return Response.json({ erro: "Item não encontrado nesta separação." }, { status: 404 });
+    const aLancar = alvo.filter((i) => passos.some((p) => falta(i, p.deposito) > 0));
     let pendentes = 0;
     let parou = false;
 
@@ -95,6 +98,22 @@ export async function POST(request: Request) {
     if (pendentes > 0) return Response.json({ pendentes });
 
     if (estornar) {
+      // Os itens estornados ficam marcados e voltam a zero para poderem ser separados de novo.
+      const estornados = alvo.filter((i) => Number(i.qtd_bipada) > 0 || aLancar.includes(i)).map((i) => i.id);
+      if (estornados.length) await db.from("itens_separacao").update({ estornado: true, qtd_bipada: 0 }).in("id", estornados);
+    }
+
+    if (estornar && itemId) {
+      // Estorno de um item: a separação fica parcial, ou estornada se não sobrou nada transferido.
+      const restantes = todos.filter((i) => i.id !== itemId && passos.some((p) => liquido(i, p.deposito) > 0));
+      if (restantes.length) {
+        await db.from("separacoes").update({ situacao: "parcial" }).eq("id", sep.id);
+      } else {
+        await db.from("separacoes").update({ situacao: "estornada" }).eq("id", sep.id);
+        await alterarSituacaoSeparacao(sep.empresa_id, sep.id_separacao, 4).catch(() => undefined);
+      }
+      return Response.json({ pendentes: 0, lancados: aLancar.length, item: true, situacao: restantes.length ? "parcial" : "estornada" });
+    } else if (estornar) {
       await db.from("separacoes").update({ situacao: "estornada" }).eq("id", sep.id);
       await alterarSituacaoSeparacao(sep.empresa_id, sep.id_separacao, 4).catch(() => undefined);
     } else if (todos.some((i) => separado(i) < arredondar(Number(i.quantidade)))) {
