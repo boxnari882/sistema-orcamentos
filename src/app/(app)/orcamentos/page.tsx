@@ -6,7 +6,7 @@ import { BarraProgresso } from "@/components/Situacao";
 import { excluirOrcamento } from "@/lib/excluirOrcamento";
 import { brl, mostrarPlaca, normalizarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
-import type { ResumoOrcamento } from "@/lib/tipos";
+import { orcamentoDaEmpresa, type ResumoOrcamento } from "@/lib/tipos";
 
 export default function ListaOrcamentos() {
   const [lista, setLista] = useState<ResumoOrcamento[] | null>(null);
@@ -51,7 +51,7 @@ export default function ListaOrcamentos() {
     const termoPlaca = normalizarPlaca(busca);
     return lista.filter((o) => {
       if (!verArquivados && o.arquivado) return false;
-      if (empresa && String(o.empresa_id) !== empresa) return false;
+      if (!orcamentoDaEmpresa(o, empresa)) return false;
       if (!termo) return true;
       return (
         o.numero.toUpperCase().includes(termo) ||
@@ -81,6 +81,7 @@ export default function ListaOrcamentos() {
             <option value="">Todas</option>
             <option value="1">JR</option>
             <option value="2">B&amp;B</option>
+            <option value="ambas">JR e B&amp;B (ambas)</option>
           </select>
         </div>
         <label className="flex items-center gap-2 pb-2 text-sm text-slate-600">

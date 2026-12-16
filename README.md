@@ -19,7 +19,7 @@ Controle de orçamentos de compra de peças e separação do almoxarifado da ofi
 ### 1. Banco de dados no Supabase
 
 1. Em [supabase.com](https://supabase.com), crie um projeto (região São Paulo).
-2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql`, `0003_insumos.sql` e `0004_separacao_parcial.sql` (cada arquivo uma única vez, em ordem).
+2. Abra **SQL Editor → New query**, cole todo o conteúdo de `supabase/migrations/0001_orcamentos.sql` e clique em **Run**. Depois faça o mesmo com `0002_almoxarifado.sql`, `0003_insumos.sql`, `0004_separacao_parcial.sql` e `0005_ambas_empresas.sql` (cada arquivo uma única vez, em ordem).
 3. Em **Authentication → Sign In / Providers → Email**, desligue **Allow new users to sign up**. Assim só quem você cadastrar entra.
 4. Em **Authentication → Users → Add user → Create new user**, crie o seu usuário (marque *Auto Confirm User*). O primeiro usuário vira administrador automaticamente. Os próximos você cria pela tela **Usuários** do sistema.
 5. Em **Project Settings → API Keys**, copie a *Project URL*, a *publishable key* e a *secret key*.

@@ -35,6 +35,8 @@ export type Orcamento = {
   observacao: string;
   arquivado: boolean;
   criado_em: string;
+  /** Orçamento das duas empresas (JR e B&B). */
+  ambas_empresas?: boolean;
 };
 
 export type Item = {
@@ -77,7 +79,25 @@ export type ResumoOrcamento = {
   total_original: number;
   total_liquido: number;
   percentual: number;
+  ambas_empresas?: boolean;
 };
+
+/** Valor do seletor de empresa do orçamento: "1", "2" ou "ambas". */
+export function valorEmpresa(o: { empresa_id: number; ambas_empresas?: boolean }): string {
+  return o.ambas_empresas ? "ambas" : String(o.empresa_id);
+}
+
+/** Converte o valor do seletor nos campos do orçamento. */
+export function camposEmpresa(valor: string): { empresa_id: number; ambas_empresas: boolean } {
+  return valor === "ambas" ? { empresa_id: 1, ambas_empresas: true } : { empresa_id: Number(valor), ambas_empresas: false };
+}
+
+/** Filtro por empresa: um orçamento das duas aparece no filtro de cada uma. */
+export function orcamentoDaEmpresa(o: { empresa_id: number; ambas_empresas?: boolean }, filtro: string): boolean {
+  if (!filtro) return true;
+  if (filtro === "ambas") return Boolean(o.ambas_empresas);
+  return Boolean(o.ambas_empresas) || String(o.empresa_id) === filtro;
+}
 
 export type Separacao = {
   id: string;

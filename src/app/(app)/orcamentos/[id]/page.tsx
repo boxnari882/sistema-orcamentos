@@ -19,6 +19,8 @@ import {
   type Orcamento,
   type Situacao,
   type Veiculo,
+  camposEmpresa,
+  valorEmpresa,
 } from "@/lib/tipos";
 
 type CampoTexto = "codigo" | "titulo" | "fornecimento" | "sku" | "pv";
@@ -262,9 +264,10 @@ export default function DetalheOrcamento() {
       <div className="cartao grid gap-4 md:grid-cols-6">
         <div>
           <label className="rotulo">Empresa</label>
-          <select className="campo" value={orc.empresa_id} onChange={(e) => alterarOrcamento({ empresa_id: Number(e.target.value) })}>
-            <option value={1}>JR</option>
-            <option value={2}>B&amp;B</option>
+          <select className="campo" value={valorEmpresa(orc)} onChange={(e) => alterarOrcamento(camposEmpresa(e.target.value))}>
+            <option value="1">JR</option>
+            <option value="2">B&amp;B</option>
+            <option value="ambas">JR e B&amp;B (ambas)</option>
           </select>
         </div>
         <div>

@@ -6,7 +6,7 @@ import { Carregando } from "@/components/Carregando";
 import { BarraProgresso } from "@/components/Situacao";
 import { brl, diasDesde, mostrarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
-import { COR_SITUACAO, type ResumoOrcamento, type Situacao } from "@/lib/tipos";
+import { COR_SITUACAO, orcamentoDaEmpresa, type ResumoOrcamento, type Situacao } from "@/lib/tipos";
 
 type ItemPendente = {
   id: string;
@@ -105,7 +105,7 @@ export default function Dashboard() {
   }, []);
 
   const dados = useMemo(() => {
-    const doFiltro = (orcamentos ?? []).filter((o) => (verArquivados || !o.arquivado) && (!empresa || String(o.empresa_id) === empresa));
+    const doFiltro = (orcamentos ?? []).filter((o) => (verArquivados || !o.arquivado) && orcamentoDaEmpresa(o, empresa));
     const porId = new Map(doFiltro.map((o) => [o.id, o]));
     const pendentes = itens.filter((i) => porId.has(i.orcamento_id));
 
@@ -147,7 +147,7 @@ export default function Dashboard() {
     }
     const contar = (lista: Finalizacao[], campo: "separacoes" | "retiradas") =>
       lista
-        .filter((f) => !empresa || String(f.empresa_id) === empresa)
+        .filter((f) => !empresa || empresa === "ambas" || String(f.empresa_id) === empresa)
         .forEach((f) => {
           const d = dias.find((x) => x.dia === diaLocal(new Date(f.finalizada_em)));
           if (d) d[campo]++;
@@ -191,6 +191,7 @@ export default function Dashboard() {
           <option value="">Todas as empresas</option>
           <option value="1">JR</option>
           <option value="2">B&amp;B</option>
+          <option value="ambas">JR e B&amp;B (ambas)</option>
         </select>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={verArquivados} onChange={(e) => setVerArquivados(e.target.checked)} /> Incluir arquivados

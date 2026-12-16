@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { lerTabelaCilia } from "@/lib/cilia";
 import { brl, normalizarPlaca } from "@/lib/formato";
 import { supabase } from "@/lib/supabase";
-import type { Veiculo } from "@/lib/tipos";
+import { camposEmpresa, type Veiculo } from "@/lib/tipos";
 
 const VEICULO_VAZIO = { modelo: "", ano: "", chassi: "", cor: "", cliente: "" };
 
@@ -58,7 +58,7 @@ export default function NovoOrcamento() {
       // 2. Orçamento.
       const { data: o, error: eo } = await sb
         .from("orcamentos")
-        .insert({ numero: numero.trim().toUpperCase(), empresa_id: Number(empresaId), veiculo_id: v.id, seguradora: seguradora.trim() })
+        .insert({ numero: numero.trim().toUpperCase(), ...camposEmpresa(empresaId), veiculo_id: v.id, seguradora: seguradora.trim() })
         .select("id")
         .single();
       if (eo) {
@@ -114,6 +114,7 @@ export default function NovoOrcamento() {
             <option value="">Selecione</option>
             <option value="1">JR</option>
             <option value="2">B&amp;B</option>
+            <option value="ambas">JR e B&amp;B (ambas)</option>
           </select>
         </div>
         <div>

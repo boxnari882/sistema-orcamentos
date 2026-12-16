@@ -125,7 +125,8 @@ export async function POST(request: Request) {
       await db.from("separacoes").update({ situacao: "finalizada", finalizada_em: new Date().toISOString() }).eq("id", sep.id);
       await alterarSituacaoSeparacao(sep.empresa_id, sep.id_separacao, 3).catch(() => undefined);
       // Itens de orçamento com este P.V (mesma empresa) passam para SEPARADO.
-      const { data: orcs } = await db.from("orcamentos").select("id").eq("empresa_id", sep.empresa_id);
+      // Inclui os orçamentos das duas empresas.
+      const { data: orcs } = await db.from("orcamentos").select("id").or(`empresa_id.eq.${Number(sep.empresa_id)},ambas_empresas.eq.true`);
       const ids = (orcs ?? []).map((o) => o.id);
       if (ids.length) {
         await db.from("itens_orcamento").update({ situacao: "SEPARADO" }).eq("pv", sep.numero_pv).in("orcamento_id", ids).neq("situacao", "SEPARADO");
