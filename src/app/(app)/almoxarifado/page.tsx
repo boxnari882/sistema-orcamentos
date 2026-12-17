@@ -158,16 +158,12 @@ export default function Almoxarifado() {
   }
 
   async function confirmar() {
-    if (consulta?.existente) {
-      const destino = `/almoxarifado/${consulta.existente.id}`;
-      setConsulta(null);
-      setNumero("");
-      return router.push(destino);
-    }
     setErro("");
-    setOcupado("Carregando os itens do P.V no sistema...");
+    // Já importado: atualiza com o que mudou no Tiny (itens novos, quantidades).
+    setOcupado(consulta?.existente ? "Carregando as alterações do P.V no Tiny..." : "Carregando os itens do P.V no sistema...");
     try {
-      const r = await api<{ id: string }>("/api/tiny/separacao", { empresaId: Number(empresaId), numero });
+      const r = await api<{ id: string; jaExistia?: boolean; adicionados?: number; alterados?: number; removidos?: number; conferir?: string[] }>("/api/tiny/separacao", { empresaId: Number(empresaId), numero });
+      if (r.jaExistia) sessionStorage.setItem(`sincronizacao-${r.id}`, JSON.stringify(r));
       // A página fica guardada ao navegar: limpa o estado antes de sair, para não voltar travada.
       setOcupado("");
       setConsulta(null);
@@ -279,7 +275,7 @@ export default function Almoxarifado() {
           ) : (
             <div className="flex gap-2">
               <button className="botao" onClick={confirmar} disabled={Boolean(ocupado)}>
-                {consulta.existente ? "Abrir separação já iniciada" : "Confirmar e iniciar separação"}
+                {consulta.existente ? "Abrir e atualizar com o Tiny" : "Confirmar e iniciar separação"}
               </button>
               <button className="botao-secundario" onClick={() => setConsulta(null)}>Cancelar</button>
             </div>

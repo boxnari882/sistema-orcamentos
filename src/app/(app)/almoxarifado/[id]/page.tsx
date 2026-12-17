@@ -167,6 +167,48 @@ export default function TelaSeparacao() {
     setAviso({ tipo: "ok", texto: `${item.descricao}: ${nova} de ${Number(item.quantidade)}` });
   }
 
+  type Sincronizacao = { adicionados?: number; alterados?: number; removidos?: number; conferir?: string[] };
+  function avisoSincronizacao(r: Sincronizacao) {
+    const partes = [
+      r.adicionados ? `${r.adicionados} item(ns) novo(s)` : "",
+      r.alterados ? `${r.alterados} quantidade(s) alterada(s)` : "",
+      r.removidos ? `${r.removidos} item(ns) retirado(s) do pedido` : "",
+    ].filter(Boolean);
+    const conferir = r.conferir?.length ? ` Conferir: ${r.conferir.join(", ")} saíram do pedido no Tiny, mas já tinham quantidade separada.` : "";
+    setAviso(
+      partes.length || conferir
+        ? { tipo: "alerta", texto: `P.V atualizado com o Tiny: ${partes.join(", ") || "sem itens novos"}.${conferir}` }
+        : { tipo: "ok", texto: "O P.V já está igual ao Tiny." },
+    );
+  }
+
+  // Volta da tela inicial depois de buscar de novo um P.V já importado.
+  useEffect(() => {
+    const chave = `sincronizacao-${id}`;
+    const salvo = sessionStorage.getItem(chave);
+    if (!salvo) return;
+    sessionStorage.removeItem(chave);
+    Promise.resolve().then(() => avisoSincronizacao(JSON.parse(salvo)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  async function atualizarDoTiny() {
+    if (!sep) return;
+    setAviso(null);
+    setOcupado("Buscando as alterações do P.V no Tiny...");
+    try {
+      const r = await api<Sincronizacao>("/api/tiny/separacao", { empresaId: sep.empresa_id, numero: sep.numero_pv });
+      await carregar();
+      avisoSincronizacao(r);
+      // Itens novos: busca fotos e saldos de novo.
+      buscandoFotos.current = false;
+      saldosIniciados.current = false;
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: (e as Error).message });
+    }
+    setOcupado("");
+  }
+
   async function salvarResponsavel(valor: string) {
     if (!sep || valor === sep.responsavel) return;
     setSep({ ...sep, responsavel: valor });
@@ -374,6 +416,11 @@ export default function TelaSeparacao() {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        {sep.situacao !== "estornada" && (
+          <button className="botao-secundario" disabled={Boolean(ocupado)} onClick={atualizarDoTiny} title="Traz itens novos e quantidades alteradas no P.V do Tiny">
+            Atualizar do Tiny
+          </button>
+        )}
         <button className="botao-secundario" disabled={buscandoSaldos} onClick={atualizarSaldos}>{buscandoSaldos ? <><Spinner className="h-4 w-4" /> Atualizando saldos...</> : "Atualizar saldos"}</button>
         {emSeparacao && (
           <button className="botao" disabled={Boolean(ocupado) || !algoSeparado} onClick={finalizar}>

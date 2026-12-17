@@ -74,7 +74,16 @@ export type PedidoTiny = {
   cliente?: { nome?: string };
   obs_interna?: string;
   nome_vendedor?: string;
+  itens?: ({ item?: { codigo?: string; descricao?: string; quantidade?: string | number; id_produto?: string } } | { codigo?: string; descricao?: string; quantidade?: string | number; id_produto?: string })[];
 };
+
+/** Itens do pedido de venda, no formato dos itens da separação. */
+export function itensDoPedido(p: PedidoTiny) {
+  return (p.itens ?? []).map((x) => {
+    const i = ("item" in x && x.item ? x.item : x) as { codigo?: string; descricao?: string; quantidade?: string | number; id_produto?: string };
+    return { codigo: i.codigo, descricao: i.descricao, quantidade: i.quantidade, idProduto: i.id_produto ? String(i.id_produto) : undefined };
+  });
+}
 
 export async function buscarPedidoPorNumero(empresaId: number, numero: string): Promise<PedidoTiny> {
   const r = await tiny(empresaId, "pedidos.pesquisa.php", { numero });
